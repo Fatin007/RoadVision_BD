@@ -52,7 +52,7 @@ The system demonstrates both traditional image processing pipelines and modern o
   * Live camera feed
 * Custom-trained YOLO26 model support
 * Modular and scalable project architecture
-* GUI interface built with Tkinter
+* Dark-themed Tkinter GUI with side-by-side original and result panels
 
 ---
 
@@ -125,10 +125,12 @@ The GUI window will open.
 
 ## How to Use
 
-1. Click **Upload Image/Video**
-2. Explore each DIP processing stage
-3. Run detection on image, video, or live camera
-4. Press **q** to stop video/camera detection
+1. Click **Open image or video** (`Ctrl+O`). The original appears in the left panel.
+2. Pick a step under **Image processing** to see its output in the right panel.
+3. Click **Detect potholes** (or **Run detection on video**), or start **Live camera**.
+   Video and camera frames play inside the app with a live pothole count and FPS.
+4. Click **Stop** (`Esc`) to end a video or camera stream.
+5. Click **Save result** (`Ctrl+S`) to export the right-hand panel as PNG or JPEG.
 
 ---
 
