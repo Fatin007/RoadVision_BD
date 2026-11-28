@@ -1,8 +1,8 @@
-# Pothole Detection System using YOLOv8 & Digital Image Processing
+# Pothole Detection System using YOLO26 & Digital Image Processing
 
 ## Project Overview
 
-This project presents a hybrid pothole detection system that combines **Digital Image Processing (DIP)** techniques with **YOLOv8 deep learning detection**.
+This project presents a hybrid pothole detection system that combines **Digital Image Processing (DIP)** techniques with **YOLO26 deep learning detection**.
 It supports pothole identification from **images, videos, and live camera feed**, while also allowing visualization of each processing stage through a GUI.
 
 The system demonstrates both traditional image processing pipelines and modern object detection in one unified application.
@@ -50,7 +50,7 @@ The system demonstrates both traditional image processing pipelines and modern o
   * Images
   * Videos
   * Live camera feed
-* Custom-trained YOLOv8 model support
+* Custom-trained YOLO26 model support
 * Modular and scalable project architecture
 * GUI interface built with Tkinter
 
@@ -58,14 +58,16 @@ The system demonstrates both traditional image processing pipelines and modern o
 
 ## Model Training (Google Colab)
 
-The YOLOv8 model was trained on Google Colab using a custom pothole dataset.
+The model is trained on Google Colab using a custom pothole dataset.
 
 Training workflow:
 
 1. Dataset annotation and conversion to YOLO format
-2. Training with Ultralytics YOLOv8
+2. Training `yolo26n-seg` with Ultralytics 8.4+
 3. Exporting best weights (`best.pt`)
 4. Downloading trained model for local inference
+
+> **Note:** the `models/best.pt` in this repo was trained with YOLOv8. Re-run the notebook to train a YOLO26 model and replace it; the app code works with either.
 
 After training, place the model file here:
 
@@ -137,7 +139,7 @@ The GUI window will open.
 * NumPy
 * Matplotlib
 * Tkinter
-* Ultralytics YOLOv8
+* Ultralytics YOLO26
 * PyTorch
 
 ---
