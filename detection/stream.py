@@ -1,43 +1,48 @@
 import cv2
 
-from detection.draw import annotate
 
+class Stream:
+    """Reads frames from a video file or camera inside the Tk event loop.
 
-def run_stream(root, model, source, window_name, on_done=None):
-    """Show live detections from a video file or camera without blocking the Tk event loop.
-
-    Each frame is processed in a Tk `after` callback, so the main window keeps responding.
-    The stream stops at end of input, when 'q' is pressed, or when its window is closed.
-    Returns False if the source could not be opened.
+    Each frame is read and processed in a Tk `after` callback, so the window stays
+    responsive. `process(frame)` returns (output, count); `on_frame(frame, output, count)`
+    receives the result; `on_done()` runs once when the stream ends or is stopped.
     """
-    cap = cv2.VideoCapture(source)
-    if not cap.isOpened():
-        cap.release()
-        return False
 
-    def stop():
-        cap.release()
-        try:
-            cv2.destroyWindow(window_name)
-        except cv2.error:
-            pass
-        if on_done is not None:
-            on_done()
+    def __init__(self, root, source, process, on_frame, on_done=None):
+        self.root = root
+        self.source = source
+        self.process = process
+        self.on_frame = on_frame
+        self.on_done = on_done
+        self.cap = None
+        self.running = False
 
-    def step():
-        ret, frame = cap.read()
+    def start(self):
+        self.cap = cv2.VideoCapture(self.source)
+        if not self.cap.isOpened():
+            self.cap.release()
+            return False
+        self.running = True
+        self.root.after(0, self._step)
+        return True
+
+    def stop(self):
+        if not self.running:
+            return
+        self.running = False
+        self.cap.release()
+        if self.on_done is not None:
+            self.on_done()
+
+    def _step(self):
+        if not self.running:
+            return
+        ret, frame = self.cap.read()
         if not ret:
-            stop()
+            self.stop()
             return
-
-        cv2.imshow(window_name, annotate(model, frame))
-        key = cv2.waitKey(1) & 0xFF
-        closed = cv2.getWindowProperty(window_name, cv2.WND_PROP_VISIBLE) < 1
-        if key == ord('q') or closed:
-            stop()
-            return
-
-        root.after(1, step)
-
-    root.after(0, step)
-    return True
+        output, count = self.process(frame)
+        self.on_frame(frame, output, count)
+        if self.running:
+            self.root.after(1, self._step)
