@@ -1,0 +1,11 @@
+# Caddy gets and renews a Let's Encrypt certificate for API_DOMAIN automatically.
+{$API_DOMAIN} {
+	encode gzip
+
+	# Uploads: 50 MB videos plus some headroom (see plan.md, Sprint 7 limits).
+	request_body {
+		max_size 60MB
+	}
+
+	reverse_proxy api:7860
+}

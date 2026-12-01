@@ -1,0 +1,45 @@
+# PARKED: not used while the project runs locally. See webapp/deploy/README.md.
+# Runs on the VPS in ~/roadvision. Copied there by the deploy workflow.
+# Needs two files next to it on the VPS (never committed):
+#   .env      compose settings: API_IMAGE, API_DOMAIN   (template: webapp/deploy/.env.example)
+#   api.env   app secrets for the API                    (template: webapp/server/.env.example)
+
+services:
+  api:
+    image: ${API_IMAGE:?set API_IMAGE in .env}
+    env_file: api.env
+    restart: unless-stopped
+    expose:
+      - "7860"                # reachable only by Caddy, not from the internet
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:7860/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # HTTPS certificates; keep this volume
+      - caddy_config:/config
+    depends_on:
+      - api
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy_data:
+  caddy_config:

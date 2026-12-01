@@ -1,0 +1,14 @@
+# PARKED: copy to the repository root as .dockerignore before building the image.
+.git
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*
+.venv
+venv
+webapp/web
+webapp/deploy
+screenshots
+gui
+*.ipynb
+runs
