@@ -1,0 +1,381 @@
+# RoadVision BD Web App: Local Setup Guide
+
+The web app runs entirely on your own computer: the **API** (Python, FastAPI, YOLO) and the **website** (Next.js). It uses three free cloud services that need no server of your own: **Supabase** for the database and login, **Cloudinary** for images, and **Resend** for emails. Sections marked *(Sprint N)* can wait until that sprint.
+
+Putting the app online is planned for later. Everything for that is parked in [../deploy/README.md](../deploy/README.md).
+
+Website menus change from time to time. If a button has a slightly different name than written here, look for the closest match.
+
+---
+
+## Contents
+
+1. [What runs where](#1-what-runs-where)
+2. [Install tools](#2-install-tools)
+3. [Run the API](#3-run-the-api)
+4. [Run the website](#4-run-the-website)
+5. [Testing on your phone (Sprint 3)](#5-testing-on-your-phone-sprint-3)
+6. [Supabase: database and login (Sprint 1)](#6-supabase-database-and-login-sprint-1)
+7. [Cloudinary: image storage (Sprint 2)](#7-cloudinary-image-storage-sprint-2)
+8. [Resend: emails to authorities (Sprint 6)](#8-resend-emails-to-authorities-sprint-6)
+9. [Where every key goes](#9-where-every-key-goes)
+10. [Check that Sprint 0 is done](#10-check-that-sprint-0-is-done)
+11. [Troubleshooting](#11-troubleshooting)
+12. [Keeping secrets safe](#12-keeping-secrets-safe)
+
+---
+
+## 1. What runs where
+
+```mermaid
+flowchart LR
+    subgraph PC["Your computer"]
+        WEB["Website<br/>Next.js · localhost:3000"]
+        API["API<br/>FastAPI + YOLO · localhost:7860"]
+        WEB -- "/health, uploads" --> API
+    end
+    API --> SB[("Supabase<br/>database + login")]
+    API --> CL[("Cloudinary<br/>images")]
+    API --> RS["Resend<br/>email"]
+    WEB -- "map data, login" --> SB
+    WEB -- "image links" --> CL
+```
+
+Project layout:
+
+```
+RoadVision_BD/
+├── main.py, gui/            desktop app (unchanged)
+├── processing/, detection/  image pipeline + YOLO, shared by the desktop app and the API
+├── models/best.pt           trained model
+└── webapp/
+    ├── run_api.py           starts the API
+    ├── server/              FastAPI code + settings (.env)
+    ├── web/                 Next.js website + settings (.env.local)
+    ├── db/                  database migrations and seed data (Sprint 1)
+    ├── scripts/             one-off scripts, e.g. importing boundaries (Sprint 1)
+    ├── docs/SETUP.md        this guide
+    └── deploy/              parked deployment files (not used)
+```
+
+| Service | Used for | Needed from | Cost |
+|---|---|---|---|
+| Supabase | Database (Postgres + PostGIS) and user login | Sprint 1 | Free |
+| Cloudinary | Stores the six pipeline images per report | Sprint 2 | Free |
+| Resend | Sends daily emails to authorities | Sprint 6 | Free |
+
+None of them need a credit card on the free plan. Sprint 0 needs none of them.
+
+---
+
+## 2. Install tools
+
+| Tool | Version | Check with | Get it from |
+|---|---|---|---|
+| Git | any recent | `git --version` | https://git-scm.com |
+| Python | 3.11 or newer | `python --version` | https://www.python.org |
+| Node.js | 20 or newer | `node -v` | https://nodejs.org (LTS) |
+
+---
+
+## 3. Run the API
+
+All commands start from the repository root (`RoadVision_BD/`).
+
+### 3.1 First time only
+
+**Windows (PowerShell):**
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r webapp/server/requirements.txt
+copy webapp\server\.env.example webapp\server\.env
+```
+
+**macOS / Linux:**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r webapp/server/requirements.txt
+cp webapp/server/.env.example webapp/server/.env
+```
+
+Notes:
+- If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+- If you have an NVIDIA GPU, install PyTorch with the command from https://pytorch.org/get-started/locally/ instead of the CPU line. Detection becomes much faster.
+- If you already installed the desktop app's requirements in this environment, PyTorch and Ultralytics are already there; the `webapp/server/requirements.txt` line adds FastAPI and Uvicorn.
+
+### 3.2 Every time
+
+Activate the environment (`.venv\Scripts\Activate.ps1` or `source .venv/bin/activate`), then:
+
+```bash
+python webapp/run_api.py
+```
+
+It restarts automatically when you change Python code in `webapp/server/`, `processing/` or `detection/`. Stop it with `Ctrl+C`.
+
+| Option | What it does |
+|---|---|
+| `--port 8000` | Use another port (default 7860) |
+| `--lan` | Also accept connections from other devices on your network |
+| `--no-reload` | Don't restart on code changes |
+
+**Test it:** open http://localhost:7860/health. After a few seconds you should see:
+
+```json
+{"status":"ok","model":"ready","weights":"best.pt","task":"segment","error":null}
+```
+
+`"model": "loading"` means it's still loading; refresh. Interactive API docs are at http://localhost:7860/docs.
+
+---
+
+## 4. Run the website
+
+In a second terminal:
+
+**First time only:**
+
+```bash
+cd webapp/web
+npm install
+cp .env.example .env.local        # Windows PowerShell: copy .env.example .env.local
+```
+
+**Every time:**
+
+```bash
+cd webapp/web
+npm run dev
+```
+
+Open http://localhost:3000. With the API running, the badge turns green: **Processing server ready · segment model loaded**. Changes to the website's code appear in the browser immediately.
+
+Other commands, run in `webapp/web`:
+
+| Command | What it does |
+|---|---|
+| `npm run lint` | Check the code for problems |
+| `npm run build` | Build the production version (catches type errors) |
+| `npm run start` | Run the production build locally |
+
+---
+
+## 5. Testing on your phone *(Sprint 3)*
+
+Taking photos and reading the phone's location only work on **HTTPS** pages (or `localhost`). Opening `http://<your-PC-IP>:3000` from a phone loads the site, but the browser blocks location access.
+
+The plan for Sprint 3:
+1. The website forwards API calls through itself (a Next.js *rewrite* from `/api/...` to `localhost:7860`), so the phone only needs to reach one address.
+2. A free **Cloudflare quick tunnel** gives the local website a temporary HTTPS address, with no account needed:
+
+   ```bash
+   # Install once: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+   cloudflared tunnel --url http://localhost:3000
+   ```
+
+   It prints an address like `https://random-words.trycloudflare.com`. Open it on your phone. The address changes every time you start the tunnel, and stops working when you close it.
+
+The tunnel makes your local site reachable by anyone who has the link while it's running, so only run it while testing.
+
+---
+
+## 6. Supabase: database and login *(Sprint 1)*
+
+### 6.1 Create the project
+
+1. Go to https://supabase.com and sign in with GitHub.
+2. Create an organization (type **Personal**, plan **Free**) if asked.
+3. Click **New project**:
+   - **Name:** `roadvision-bd`
+   - **Database password:** click **Generate a password** and **save it in your password manager**. You'll need it for the connection string, and Supabase can't show it again (you can only reset it).
+   - **Region:** the closest to Bangladesh, **Mumbai** (South Asia) if offered, otherwise **Singapore**.
+4. Click **Create new project** and wait about 2 minutes.
+
+### 6.2 Collect the keys
+
+Open **Project Settings** (gear icon):
+
+| What | Where | Looks like | Used by |
+|---|---|---|---|
+| Project URL | **Data API** (or the **Connect** button) | `https://abcdefgh.supabase.co` | website + API |
+| Publishable key | **API Keys** | `sb_publishable_...` | website only |
+| Secret key | **API Keys** | `sb_secret_...` | **API only** |
+| JWKS URL | shown with the keys | `https://abcdefgh.supabase.co/auth/v1/.well-known/jwks.json` | API (checks login tokens, Sprint 2) |
+| Database connection string | **Connect** button at the top of the project → **Session pooler** | `postgresql://postgres.abcdefgh:[YOUR-PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres` | API + scripts |
+
+Notes:
+- Supabase shows the URL, both keys and the JWKS URL together as a ready-made `.env` block. The **database connection string is not part of it**; get it from the **Connect** button.
+- Older projects show **anon** and **service_role** keys instead. They do the same job as publishable and secret.
+- **The secret key bypasses all security rules.** Only put it in `webapp/server/.env`, never in the website's settings.
+- **Use the Session pooler connection string**, not "Direct connection". On the free plan the direct connection only works over IPv6, which many home internet connections don't support. Replace `[YOUR-PASSWORD]` with the database password from 6.1.
+
+### 6.3 Turn on PostGIS
+
+Sprint 1's migration enables it with `create extension if not exists postgis;`. You can also turn it on now in **Database → Extensions**: search for `postgis` and switch it on.
+
+### 6.4 Login settings (Sprint 3)
+
+1. **Authentication → URL Configuration**:
+   - **Site URL:** `http://localhost:3000`
+   - **Redirect URLs:** add `http://localhost:3000/**`. When testing on a phone through a tunnel (section 5), also add that tunnel address, for example `https://random-words.trycloudflare.com/**`.
+2. **Authentication → Providers → Email:** keep it on (used for magic links).
+3. Google sign-in is optional and needs a Google Cloud OAuth client. It's covered in Sprint 3.
+
+### 6.5 Free plan behaviour
+
+A free project **pauses after 7 days without database activity**. If you take a break from the project, open the Supabase dashboard and click **Restore project**; it takes a minute or two.
+
+### 6.6 Where the values go
+
+`webapp/server/.env`:
+
+```
+SUPABASE_URL=https://abcdefgh.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+SUPABASE_JWKS_URL=https://abcdefgh.supabase.co/auth/v1/.well-known/jwks.json
+DATABASE_URL=<session pooler connection string with your password>
+```
+
+`webapp/web/.env.local`:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://abcdefgh.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+Restart the API and the website after changing either file.
+
+The website's names start with `NEXT_PUBLIC_` (Next.js only exposes those to the browser), so copy the values, not the lines. The website needs these from Sprint 3.
+
+### 6.7 Create the tables and load the boundaries (Sprint 1)
+
+With `DATABASE_URL` in `webapp/server/.env` and the virtual environment active, from the repository root:
+
+```bash
+pip install -r webapp/server/requirements-dev.txt     # adds psycopg, python-dotenv, pytest
+
+python webapp/scripts/migrate.py                       # creates tables, functions, security rules
+python webapp/scripts/import_boundaries.py             # ~1–3 minutes: areas + authorities
+python -m pytest webapp/server/tests -v                # checks the location logic
+```
+
+What you should see:
+- `migrate.py` ends with `Applied 1 migration(s).` Running it again says `Database is up to date.`
+- `import_boundaries.py` lists 1 country, 8 divisions, 64 districts and 544 upazilas, then 12 city corporations and the Dhaka Cantonment Board.
+- `pytest` reports all tests passed. They run inside transactions that are rolled back, so they leave no data behind.
+
+You can look at the result in Supabase under **Table Editor** (`admin_areas`, `authorities`), or run a query in the **SQL Editor**:
+
+```sql
+select * from authority_for_point(23.7330, 90.4172);   -- Motijheel → Dhaka South City Corporation
+select * from search_areas('Chattogram');
+```
+
+Both scripts are safe to run again. To change which thanas belong to a city corporation, edit `webapp/db/seed/urban_authority_areas.csv` and run `import_boundaries.py` again. Data sources and limits are described in [../db/README.md](../db/README.md).
+
+---
+
+## 7. Cloudinary: image storage *(Sprint 2)*
+
+1. Go to https://cloudinary.com/users/register_free and sign up. Choose the free plan.
+2. When asked, pick any product area, for example "Programmable Media".
+3. Open the **Dashboard** (or **Settings → API Keys**). Note:
+   - **Cloud name**
+   - **API Key**
+   - **API Secret** (click to reveal)
+   - **API environment variable**, a ready-made line in the format `CLOUDINARY_URL=cloudinary://<api_key>:<api_secret>@<cloud_name>`
+4. Put the `CLOUDINARY_URL` line in `webapp/server/.env`.
+5. Don't create an *unsigned* upload preset. All uploads go through the API, which signs them with the secret.
+
+The website only needs the cloud name to build image links. Sprint 4 adds `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` to `webapp/web/.env.local`; it isn't secret.
+
+**Free plan:** 25 credits per month, shared between storage, bandwidth and image transformations. Check usage under **Settings → Usage** (or the dashboard) now and then.
+
+---
+
+## 8. Resend: emails to authorities *(Sprint 6)*
+
+1. Go to https://resend.com/signup and sign up.
+2. **API Keys → Create API Key**, permission **Sending access**. Copy the key (`re_...`).
+3. Add it to `webapp/server/.env`: `RESEND_API_KEY=re_...`
+4. Set `NOTIFY_TEST_INBOX` to your own email address. While `NOTIFY_LIVE=false`, every email goes there instead of to authorities.
+
+**Sending domain:** without a verified domain, Resend only lets you send from `onboarding@resend.dev` **to your own account email**. That's enough for local testing. Emailing real authorities needs a domain you own, with the DNS records Resend shows under **Domains → Add Domain**. That belongs with going online later.
+
+Also generate a random `DIGEST_SECRET` that protects the digest endpoint:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Put it in `webapp/server/.env`. Running the daily digest locally is covered in Sprint 6.
+
+---
+
+## 9. Where every key goes
+
+| Name | Secret? | `webapp/server/.env` | `webapp/web/.env.local` | Sprint |
+|---|---|---|---|---|
+| `WEB_ORIGIN` | no | ✓ (default `http://localhost:3000`) | | 0 |
+| `NEXT_PUBLIC_API_URL` | no | | ✓ (default `http://localhost:7860`) | 0 |
+| `SUPABASE_URL` | no | ✓ | | 1 |
+| `SUPABASE_SECRET_KEY` | **yes** | ✓ | | 1 |
+| `SUPABASE_JWKS_URL` | no | ✓ | | 2 |
+| `DATABASE_URL` | **yes** | ✓ | | 1 |
+| `NEXT_PUBLIC_SUPABASE_URL` | no | | ✓ | 3 |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | no* | | ✓ | 3 |
+| `CLOUDINARY_URL` | **yes** | ✓ | | 2 |
+| `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` | no | | ✓ | 4 |
+| `RESEND_API_KEY` | **yes** | ✓ | | 6 |
+| `DIGEST_SECRET` | **yes** | ✓ | | 6 |
+| `NOTIFY_LIVE` | no | ✓ | | 6 |
+| `NOTIFY_TEST_INBOX` | no | ✓ | | 6 |
+
+\* The publishable key is designed to be public. Database security rules (RLS, Sprint 1) decide what it can read.
+
+Keep a private copy of every value in a password manager. The services show several of them only once.
+
+---
+
+## 10. Check that Sprint 0 is done
+
+- [ ] `python webapp/run_api.py` starts, and http://localhost:7860/health shows `"model": "ready"`.
+- [ ] `npm run dev` in `webapp/web` starts, and http://localhost:3000 shows the green **Processing server ready** badge.
+- [ ] Stopping the API turns the badge red ("unreachable, retrying"), and starting it again turns it green without reloading the page.
+- [ ] The desktop app still starts with `python main.py`.
+
+---
+
+## 11. Troubleshooting
+
+| Problem | Likely cause and fix |
+|---|---|
+| `ModuleNotFoundError: No module named 'fastapi'` (or `uvicorn`) | The virtual environment isn't active, or step 3.1 was skipped. Activate it and run `pip install -r webapp/server/requirements.txt`. |
+| `ModuleNotFoundError: No module named 'detection'` | Start the API with `python webapp/run_api.py`, not by running `main.py` inside `webapp/server`. |
+| `/health` shows `"model": "error"` | The `error` field says why. It's usually a missing `models/best.pt` or an Ultralytics version problem (`pip install -U "ultralytics>=8.4.0"`). |
+| `[Errno 10048]` / `address already in use` | Something else uses port 7860, often an API you started earlier. Close it, or use `--port 8000` and set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `webapp/web/.env.local`. |
+| Badge says "unreachable", and the browser console shows a **CORS** error | The website's address isn't in `WEB_ORIGIN` in `webapp/server/.env`. The default `http://localhost:3000` covers normal use. Restart the API after editing. |
+| Badge says "unreachable" with no CORS error | The API isn't running, or `NEXT_PUBLIC_API_URL` in `webapp/web/.env.local` is wrong. Restart `npm run dev` after editing `.env.local`. |
+| `npm run dev` says port 3000 is in use | Next.js picks 3001 instead. Add `http://localhost:3001` to `WEB_ORIGIN`, or close the other program. |
+| Supabase connection times out | You used the Direct connection string. Use the **Session pooler** string (6.2). |
+| Your connection string uses port `6543` and ends with `?pgbouncer=true` | That's the **Transaction pooler** string. It works too; the scripts ignore `pgbouncer=true` automatically. |
+| `password authentication failed` or a strange "invalid dsn" error | The database password is wrong, or contains characters such as `@ : / ? #` that must be URL-encoded in `DATABASE_URL` (`@` → `%40`, `#` → `%23`, `/` → `%2F`). Or reset the password in **Project Settings → Database** to one with only letters and digits. |
+| `migrate.py` fails with `type "geography" does not exist` | PostGIS isn't available. Turn it on in **Database → Extensions** (6.3) and run `migrate.py` again. |
+| Tests are all **skipped** | `DATABASE_URL` is missing, or `migrate.py` / `import_boundaries.py` haven't run yet. The skip message says which. |
+| Supabase says the project is paused | Free projects pause after 7 days without activity. Restore it from the dashboard. |
+| PowerShell: "running scripts is disabled" | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+
+---
+
+## 12. Keeping secrets safe
+
+- Real keys only go in `webapp/server/.env` and `webapp/web/.env.local`. Both are ignored by git; only the `.env.example` templates are committed.
+- Before every commit, check `git status` for any `.env` file.
+- Only variables starting with `NEXT_PUBLIC_` reach the browser. Never give a secret that prefix.
+- If a secret leaks (committed, pasted in a chat, shown in a screenshot), **rotate it right away** in that service's dashboard and update your `.env` file. Deleting the commit isn't enough, because the key stays in git history.

@@ -14,3 +14,23 @@ runs/
 Thumbs.db
 .vscode/
 .idea/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Deploy build folder
+build/
+
+
+plan.md
+# Downloaded boundary files (re-created by webapp/scripts/import_boundaries.py)
+webapp/db/data/
