@@ -2,7 +2,7 @@
 
 | Path | What it is |
 |---|---|
-| [migrations/](migrations/) | SQL files applied in order by `python webapp/scripts/migrate.py`. Never edit a migration that has already been applied; add a new numbered file instead. |
+| [migrations/](migrations/) | SQL files applied in order by `python webapp/scripts/migrate.py` (`001` schema, `002` per-report detection details). Never edit a migration that has already been applied; add a new numbered file instead. |
 | [seed/urban_authority_areas.csv](seed/urban_authority_areas.csv) | Which BBS areas (thanas / upazilas) make up each city corporation and the Dhaka Cantonment Board. |
 | [seed/authority_contacts.csv](seed/authority_contacts.csv) | Verified contact details for authorities. Filled in during Sprint 6. |
 | `data/` | Downloaded boundary files. Git-ignored; re-created by `import_boundaries.py`. |
@@ -14,7 +14,7 @@
 | `admin_areas` | Country, 8 divisions, 64 districts, 544 upazilas and metropolitan thanas, with boundaries | yes |
 | `authorities` | Who is responsible for roads: 12 city corporations, Dhaka Cantonment Board, and the LGED office of each upazila | yes, except `email` and `notify_enabled` |
 | `potholes` | One row per pothole location; groups all reports within 6.1 m (20 ft) | yes |
-| `reports` | One row per uploaded photo or video | finished ones, and your own |
+| `reports` | One row per uploaded photo or video: location and its source, status, detections (box, confidence, mask share per pothole), image size, processing time, model | finished ones, and your own |
 | `report_stages` | Cloudinary ids of the six pipeline images per report | when the report is visible |
 | `notifications` | Emails sent to authorities | no |
 

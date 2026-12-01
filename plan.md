@@ -309,15 +309,18 @@ gantt
 
 **Goal:** an image sent with `curl` ends up as six images in Cloudinary and a pothole on the database.
 
-- [ ] Add `detect()` to `detection/draw.py` and make `annotate` use it. Check that the desktop app still works.
-- [ ] `webapp/server/app/pipeline.py`: resize to 1280 px, run the 4 DIP steps and detection, return the stages and detections.
-- [ ] `webapp/server/app/location.py`: EXIF GPS with Pillow, the Bangladesh point-in-polygon check through the database.
-- [ ] `webapp/server/app/storage.py`: upload to `roadvision/<report_id>/<stage>`, and delete a folder.
-- [ ] `webapp/server/app/db.py`: insert the report, cluster it into a pothole within 6.1 m (in one transaction), set the authority, write stage rows.
-- [ ] `webapp/server/app/auth.py`: verify the Supabase JWT.
-- [ ] `POST /reports` returns `202` with `report_id` and processes in a background task. `GET /reports/{id}` returns the status.
-- [ ] `no_pothole` handling: delete the Cloudinary folder and keep only the database row.
-- [ ] `webapp/server/tests/`: pipeline, EXIF, and clustering against a test database.
+- [x] Add `detect()` to `detection/draw.py` and make `annotate` use it. The desktop app's output is pixel-identical.
+- [x] `webapp/server/app/pipeline.py`: resize to 1280 px, run the 4 DIP steps and detection, return the stages and detections.
+- [x] `webapp/server/app/location.py` + `media.py`: EXIF GPS and capture time, EXIF rotation, decoding with Pillow's own `Image.open` (Ultralytics' patched one tries to pip-install a HEIC plugin; `YOLO_AUTOINSTALL=false` is also set).
+- [x] `webapp/server/app/storage.py`: Cloudinary upload to `roadvision/<report_id>/<stage>`, delete a folder; in-memory storage for tests (`STORAGE=memory`).
+- [x] `webapp/server/app/db.py`: insert the report, store stages, mark done and call `cluster_report` in one transaction.
+- [x] `webapp/db/migrations/002_report_details.sql`: per-report detections, image size, processing time, model.
+- [x] `webapp/server/app/auth.py`: verify Supabase login tokens with the project's JWKS (ES256), falling back to Supabase's `/auth/v1/user` for older HS256 projects.
+- [x] `POST /reports` returns `202` with the report id, location and authority, and processes on a single background worker. `GET /reports/{id}` returns the status and results.
+- [x] Photos with no pothole are marked `no_pothole` and never uploaded to Cloudinary. If storing fails, already-uploaded stages are deleted and the report is marked `failed`. Reports cut off by a restart are marked `failed` at startup.
+- [x] Tests: `test_pipeline.py` (14) and `test_api.py` (13, real model and database, images in memory). With Sprint 1's 29, 56 in total.
+- [x] `webapp/scripts/dev_token.py` (token for a dev user) and `webapp/scripts/smoke_upload.py` (upload and wait).
+- [x] Add `CLOUDINARY_URL` and run `smoke_upload.py` against real Cloudinary: six images stored, routed to Dhaka South, about 2.7 s of processing.
 
 **Done when:** a geotagged pothole photo sent to the local API produces six images in Cloudinary and a new `potholes` row with the right authority.
 

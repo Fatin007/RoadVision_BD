@@ -30,7 +30,8 @@ def main():
         port=args.port,
         reload=not args.no_reload,
         # Watch only Python code, not the Next.js folder and its node_modules.
-        reload_dirs=[str(ROOT / "webapp" / "server"), str(ROOT / "processing"), str(ROOT / "detection")],
+        reload_dirs=None if args.no_reload else [
+            str(ROOT / "webapp" / "server"), str(ROOT / "processing"), str(ROOT / "detection")],
         env_file=str(env_file) if env_file.exists() else None,
     )
 
