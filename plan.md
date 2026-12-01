@@ -11,28 +11,28 @@ RoadVision BD is currently a Tkinter desktop app. It runs four classical image p
 5. Clicking a pothole on the map shows all photos taken within **20 ft (6.1 m)**.
 6. Clicking one photo shows its full DIP pipeline: original, enhanced, restored, morphology, segmented and detected.
 
-Constraints: hosting must be free; the database is Supabase or Neon; images go to Cloudinary.
+Constraints: free services only; the database is Supabase; images go to Cloudinary. **For now the app runs only on the developer's computer.** Putting it online is parked: the files and guide are in `webapp/deploy/` for later.
 
 ---
 
-## 1. Recommended stack (all free tiers)
+## 1. Stack (local app, free cloud services)
 
 | Layer | Choice | Why |
 |---|---|---|
-| Frontend | **Next.js (React, TypeScript) on Vercel Hobby** | Free, global CDN, works well as a mobile PWA. Hobby plan is for non-commercial use, which fits a civic or academic project. |
+| Frontend | **Next.js (React, TypeScript)**, run locally with `npm run dev` | Works well as a mobile PWA. Can move to Vercel's free Hobby plan later without changes. |
 | Map | **Leaflet + react-leaflet + OpenStreetMap tiles**, `leaflet.markercluster` | Free, no API key, good OSM coverage of Bangladesh. |
-| Processing API | **FastAPI (Python) in a Docker container on Hugging Face Spaces (free CPU: 2 vCPU, 16 GB RAM)** | The existing pipeline needs OpenCV + Ultralytics + PyTorch, roughly 1–2 GB RAM. Render, Railway and Vercel free tiers are too small. Spaces is free and needs no credit card. |
-| Database | **Supabase (Postgres + PostGIS)** | Chosen over Neon because Supabase also includes **Auth**, Row Level Security and an auto-generated REST/RPC API. The frontend can read map data directly, so browsing works even while the API is asleep. Both offer PostGIS, so the schema works on Neon too if you switch. |
+| Processing API | **FastAPI (Python) on your computer**, started with `python webapp/run_api.py` | Imports the existing pipeline (`processing/`, `detection/`, `models/best.pt`) directly, so the desktop app and the web app share one codebase. |
+| Database | **Supabase (Postgres + PostGIS)** | Chosen over Neon because Supabase also includes **Auth**, Row Level Security and an auto-generated REST/RPC API. The frontend can read map data directly, so the map doesn't depend on the API. Both offer PostGIS, so the schema works on Neon too if you switch. |
 | Image storage | **Cloudinary free** | Stores all six stage images per report and serves resized thumbnails with `f_auto,q_auto`. |
 | Email to authorities | **Resend free** (3,000/month, 100/day) | Simple API. A daily digest per authority stays well inside the limit. |
-| Scheduled jobs | **GitHub Actions cron** | Daily authority digest, and keep-alive pings so Supabase and the Space don't sleep. |
-| Boundaries data | **OSM** (city corporations, pourashavas) + **HDX / BBS admin boundaries** (division, district, upazila) | Free polygons for deciding which authority is responsible. |
+| Scheduled jobs | **Run by hand** (a small script), optionally on a schedule with Windows Task Scheduler | The daily authority digest. Cloud schedulers can't reach an API on your computer. |
+| Boundaries data | **BBS admin boundaries via geoBoundaries** (country, division, district, upazila / thana; CC BY 3.0 IGO). City corporations are built from their thanas (approximate). | OpenStreetMap has no city corporation boundaries for Bangladesh. |
+
+**Later, for going online (parked):** API in Docker on a VPS behind Caddy (automatic HTTPS, free sslip.io address), website on Vercel. See `webapp/deploy/README.md`. Hugging Face Spaces was the first idea, but its Docker Spaces now need a paid plan.
 
 Free-tier limits to keep in mind. Re-check them when you sign up, since providers change them:
-- **Supabase**: 500 MB database. The project **pauses after 7 days with no activity**; the keep-alive cron prevents this.
-- **HF Spaces**: the Space **sleeps after ~48 h idle**, and the first request after that takes ~30–60 s. Upload processing is asynchronous, so users see "processing…" instead of a timeout.
+- **Supabase**: 500 MB database. The project **pauses after 7 days with no activity**; restore it from the dashboard after a break.
 - **Cloudinary**: 25 credits per month. One credit is about 1 GB storage, 1 GB bandwidth, or 1,000 transformations. A report is ~6 images × ~150 KB ≈ 1 MB, so a few thousand reports fit.
-- **Vercel Hobby**: non-commercial use only.
 
 ---
 
@@ -40,11 +40,11 @@ Free-tier limits to keep in mind. Re-check them when you sign up, since provider
 
 ```mermaid
 flowchart LR
-    U["Phone / browser<br/>Next.js PWA (Vercel)"]
-    API["FastAPI on HF Spaces<br/>EXIF + DIP + YOLO"]
+    U["Browser / phone<br/>Next.js (local, localhost:3000)"]
+    API["FastAPI (local, localhost:7860)<br/>EXIF + DIP + YOLO"]
     DB[("Supabase<br/>Postgres + PostGIS + Auth")]
     CL[("Cloudinary<br/>stage images")]
-    GH["GitHub Actions cron<br/>digest + keep-alive"]
+    GH["Digest script<br/>run by hand or Task Scheduler"]
     RS["Resend email"]
     AUTH["City corporation /<br/>pourashava / LGED"]
 
@@ -107,81 +107,22 @@ Always store `location_source` and `accuracy_m`. Reject points outside Banglades
 
 ## 4. Database schema (Supabase, PostGIS)
 
-```sql
-create extension if not exists postgis;
+The schema lives in [webapp/db/migrations/001_init.sql](webapp/db/migrations/001_init.sql); [webapp/db/README.md](webapp/db/README.md) describes the tables and data sources.
 
-create type authority_kind as enum ('city_corporation','pourashava','upazila_lged','rhd');
-create type report_status  as enum ('processing','done','no_pothole','failed','rejected');
-create type loc_source     as enum ('exif','device','video_meta','manual');
-create type stage_name     as enum ('original','enhanced','restored','morphology','segmented','detected');
-create type pothole_status as enum ('open','notified','acknowledged','fixed');
+| Table | Holds |
+|---|---|
+| `admin_areas` | Country, divisions, districts, upazilas / metropolitan thanas (BBS), with parent links. Used for search, map outlines and the Bangladesh check. |
+| `authorities` | Who is responsible for roads: city corporations, Dhaka Cantonment Board, LGED office per upazila (`kind`, `priority`, boundary, private `email`). |
+| `potholes` | One row per location; clusters all reports within 6.1 m. |
+| `reports` | One row per upload: location and its source, accuracy, status, detection stats, error. |
+| `report_stages` | Cloudinary public id of each of the six pipeline images. |
+| `notifications` | Emails sent to authorities. |
 
-create table authorities (
-  id          serial primary key,
-  name        text not null,          -- "Dhaka South City Corporation"
-  name_bn     text,
-  kind        authority_kind not null,
-  priority    int not null,           -- 1 = city corp, 2 = pourashava, 3 = upazila
-  boundary    geography(MultiPolygon, 4326) not null,
-  email       text,                   -- verified manually before enabling
-  notify_enabled boolean not null default false,
-  website     text
-);
-create index on authorities using gist (boundary);
-
-create table potholes (                -- a cluster of reports at one spot
-  id           bigserial primary key,
-  location     geography(Point, 4326) not null,
-  authority_id int references authorities(id),
-  status       pothole_status not null default 'open',
-  report_count int not null default 0,
-  max_confidence real,
-  first_reported_at timestamptz not null default now(),
-  last_reported_at  timestamptz not null default now(),
-  notified_at  timestamptz
-);
-create index on potholes using gist (location);
-create index on potholes (authority_id);
-
-create table reports (
-  id            uuid primary key default gen_random_uuid(),
-  user_id       uuid references auth.users(id),
-  pothole_id    bigint references potholes(id),
-  location      geography(Point, 4326) not null,
-  location_source loc_source not null,
-  accuracy_m    real,
-  media_type    text not null check (media_type in ('image','video')),
-  status        report_status not null default 'processing',
-  pothole_count int,
-  max_confidence real,
-  mask_area_ratio real,                -- rough size indicator for future severity
-  captured_at   timestamptz,
-  created_at    timestamptz not null default now()
-);
-create index on reports using gist (location);
-create index on reports (pothole_id);
-
-create table report_stages (
-  report_id  uuid references reports(id) on delete cascade,
-  stage      stage_name not null,
-  public_id  text not null,            -- Cloudinary public id: roadvision/<report_id>/<stage>
-  width int, height int,
-  primary key (report_id, stage)
-);
-
-create table notifications (
-  id           bigserial primary key,
-  authority_id int references authorities(id),
-  pothole_ids  bigint[] not null,
-  sent_at      timestamptz not null default now(),
-  provider_id  text,
-  status       text not null
-);
-```
-
-**RLS:** anyone can `select` on `potholes`, `authorities` (without the email column, via a view), done `reports` and `report_stages`. Only the service role can insert or update.
+**RLS:** the browser can read `admin_areas`, `potholes`, `authorities` (all columns except `email` and `notify_enabled`, using column privileges), finished reports plus the user's own, and the stages of visible reports. `notifications` is not readable. There are no write policies, so only the API's service role can write.
 
 ### Key queries (Postgres functions called through `supabase.rpc`)
+
+Implemented as `potholes_in_bbox`, `potholes_in_area`, `reports_near`, `search_areas`, `area_boundary`, `authority_for_point`, `in_bangladesh`, and the server-only `cluster_report`.
 
 - **Potholes in the visible map area**
   `where location && ST_MakeEnvelope(:w,:s,:e,:n,4326)::geography`
@@ -202,18 +143,19 @@ Phone GPS is often off by 5–15 m, which is more than 20 ft. The UI shows the a
 ## 5. Authority notification (Bangladesh)
 
 **Which authority:**
-- The **12 city corporations** (Dhaka North, Dhaka South, Chattogram, Gazipur, Narayanganj, Cumilla, Khulna, Rajshahi, Sylhet, Barishal, Rangpur, Mymensingh): boundaries from OSM.
-- **Pourashavas** (municipalities): boundaries from OSM, where they exist.
-- Everywhere else: the **upazila**, routed to the LGED Upazila Engineer. Boundaries come from the HDX/BBS adm3 layer.
+- The **12 city corporations** (Dhaka North, Dhaka South, Chattogram, Gazipur, Narayanganj, Cumilla, Khulna, Rajshahi, Sylhet, Barishal, Rangpur, Mymensingh): built from their BBS thanas / upazilas listed in `webapp/db/seed/urban_authority_areas.csv`. Approximate, because OSM has no city corporation boundaries; outside Dhaka and Chattogram the whole Sadar upazila is used.
+- **Dhaka Cantonment Board** for the Cantonment thana.
+- **Pourashavas** (municipalities): not yet; no free boundary source found.
+- Everywhere else: the **upazila**, routed to the LGED Upazila Engineer. Boundaries come from the BBS adm3 layer.
 - **RHD** for national highways is later work. It needs matching the point to OSM `highway=trunk/primary` roads.
 
-**Data import:** `scripts/import_boundaries.py` loads GeoJSON into `authorities` with GeoPandas and psycopg, simplifying polygons to keep the database small. A CSV (`db/seed/authority_contacts.csv`) holds emails and websites. **Every contact must be checked by hand against official `.gov.bd` sites**, and `notify_enabled` stays `false` until it has been.
+**Data import:** `webapp/scripts/import_boundaries.py` downloads the simplified BBS layers and loads them with psycopg; PostGIS repairs and unions the polygons. A CSV (`webapp/db/seed/authority_contacts.csv`) holds emails and websites. **Every contact must be checked by hand against official `.gov.bd` sites**, and `notify_enabled` stays `false` until it has been.
 
 **How notifications are sent:**
 - A **daily digest** goes to each authority, not one email per photo, to avoid spamming government inboxes.
 - A pothole is included once it has **≥ 2 reports from different users**, or 1 report with confidence ≥ 0.6, and hasn't been notified in the last 14 days.
 - The email contains a count, a list of pothole locations with map links, thumbnails and a link to a public page for that authority (`/authority/<id>`).
-- Flow: a GitHub Actions cron calls `POST /jobs/digest` with a secret header. The API builds the emails, sends them through Resend, writes `notifications` rows and sets `potholes.status = 'notified'`.
+- Flow: `webapp/scripts/run_digest.py` (run by hand, or daily with Windows Task Scheduler) calls `POST /jobs/digest` with a secret header. The API builds the emails, sends them through Resend, writes `notifications` rows and sets `potholes.status = 'notified'`.
 - During development every email goes to your own test inbox. A `NOTIFY_LIVE=false` setting enforces this.
 
 ---
@@ -233,7 +175,7 @@ The server imports the current modules as they are, so the desktop app and the w
 
 One small change to the existing code: add `detect(model, frame)` to `detection/draw.py`, returning a list of `{box, conf, mask_area}`. `annotate` then uses it, so the API can save `max_confidence` and `mask_area_ratio`. The desktop GUI keeps working unchanged.
 
-New `server/app/pipeline.py`:
+New `webapp/server/app/pipeline.py`:
 
 ```python
 STAGES = [("enhanced", enhance), ("restored", restore),
@@ -261,37 +203,39 @@ RoadVision_BD/
 ├── main.py, gui/                 # desktop app (unchanged)
 ├── processing/, detection/       # shared pipeline (small addition: detect())
 ├── models/best.pt
-├── server/                       # FastAPI → HF Spaces (Docker)
-│   ├── app/
-│   │   ├── main.py               # routes: POST /reports, GET /reports/{id}, POST /jobs/digest, GET /health
-│   │   ├── pipeline.py           # wraps processing/ + detection/
-│   │   ├── location.py           # EXIF (Pillow), video GPS (ffprobe), Bangladesh bounds check
-│   │   ├── storage.py            # Cloudinary upload/delete
-│   │   ├── db.py                 # psycopg / asyncpg + SQL for clustering, authority lookup
-│   │   ├── auth.py               # verify Supabase JWT
-│   │   └── notify.py             # digest builder + Resend
-│   ├── Dockerfile                # python:3.11-slim, CPU torch wheels, opencv-python-headless, ffmpeg
-│   ├── requirements.txt
-│   └── tests/
-├── web/                          # Next.js → Vercel
-│   ├── app/
-│   │   ├── page.tsx              # map home: clustered pins, area search box
-│   │   ├── report/new/page.tsx   # camera / upload, location capture, progress
-│   │   ├── pothole/[id]/page.tsx # photos within 20 ft
-│   │   ├── report/[id]/page.tsx  # full DIP pipeline viewer (6 stages, zoom, compare slider)
-│   │   └── authority/[id]/page.tsx
-│   └── lib/supabase.ts, lib/cloudinary.ts, lib/exif.ts
-├── db/
-│   ├── migrations/001_init.sql   # schema + RLS + RPC functions above
-│   └── seed/authority_contacts.csv
-├── scripts/import_boundaries.py
-└── .github/workflows/
-    ├── keepalive.yml             # every 3 days: query Supabase, GET API /health
-    ├── digest.yml                # daily 09:00 BST: POST /jobs/digest
-    └── deploy-space.yml          # push server/ + shared modules to the HF Space
+└── webapp/                       # everything for the web app
+    ├── run_api.py                # starts the API: python webapp/run_api.py
+    ├── server/                   # FastAPI
+    │   ├── app/
+    │   │   ├── main.py           # routes: POST /reports, GET /reports/{id}, POST /jobs/digest, GET /health
+    │   │   ├── pipeline.py       # wraps processing/ + detection/
+    │   │   ├── location.py       # EXIF (Pillow), video GPS (ffprobe), Bangladesh bounds check
+    │   │   ├── storage.py        # Cloudinary upload/delete
+    │   │   ├── db.py             # psycopg + SQL for clustering, authority lookup
+    │   │   ├── auth.py           # verify Supabase JWT
+    │   │   └── notify.py         # digest builder + Resend
+    │   ├── requirements.txt
+    │   ├── .env.example
+    │   └── tests/
+    ├── web/                      # Next.js
+    │   ├── app/
+    │   │   ├── page.tsx              # map home: clustered pins, area search box
+    │   │   ├── report/new/page.tsx   # camera / upload, location capture, progress
+    │   │   ├── pothole/[id]/page.tsx # photos within 20 ft
+    │   │   ├── report/[id]/page.tsx  # full DIP pipeline viewer (6 stages, zoom, compare slider)
+    │   │   └── authority/[id]/page.tsx
+    │   └── lib/supabase.ts, lib/cloudinary.ts, lib/exif.ts
+    ├── db/
+    │   ├── migrations/001_init.sql   # schema + RLS + RPC functions above
+    │   └── seed/authority_contacts.csv
+    ├── scripts/
+    │   ├── import_boundaries.py
+    │   └── run_digest.py         # calls POST /jobs/digest
+    ├── docs/SETUP.md             # local setup of every service
+    └── deploy/                   # PARKED: Dockerfile, docker-compose + Caddy, deploy workflow, guide
 ```
 
-**Deploying to HF Spaces:** the Space needs `processing/`, `detection/` and `models/best.pt` alongside `server/`. `deploy-space.yml` copies them into a build folder and pushes it to the Space repo. Secrets (Supabase service key, Cloudinary, Resend, digest secret) are stored as Space secrets.
+The API is started from the repository root as the package `webapp.server.app.main`, so it imports `processing/` and `detection/` exactly as the desktop app does.
 
 ---
 
@@ -308,7 +252,7 @@ RoadVision_BD/
 
 ## 9. Sprint plan
 
-**Assumptions:** one developer, **1-week sprints**, 9 sprints (about 2 months). Every sprint ends with something **deployed and demoable** on the real free hosts, so hosting problems show up early instead of at the end. With two people, run the server and web tasks of each sprint in parallel and expect roughly 5–6 weeks.
+**Assumptions:** one developer, **1-week sprints**, 9 sprints (about 2 months). Every sprint ends with something **working end to end on your computer**, using the real Supabase and Cloudinary projects. With two people, run the server and web tasks of each sprint in parallel and expect roughly 5–6 weeks.
 
 ```mermaid
 gantt
@@ -324,55 +268,58 @@ gantt
     S3 Web report flow                :s3, after s2, 7d
     S4 Map, search, 20 ft radius      :s4, after s3, 7d
     S5 Pipeline viewer                :s5, after s4, 7d
-    section Launch
+    section Finish
     S6 Authority notifications        :s6, after s5, 7d
     S7 Video and hardening            :s7, after s6, 7d
-    S8 Beta launch                    :s8, after s7, 7d
+    S8 Local beta and polish          :s8, after s7, 7d
 ```
 
 ### Sprint 0: Setup and walking skeleton
 
-**Goal:** an empty app is live on every host, and deploys are automated.
+**Goal:** the empty API and website run locally and talk to each other.
 
-- [ ] Push `main` to GitHub. Work on short-lived feature branches merged by pull request.
-- [ ] Create accounts and projects: Supabase, Cloudinary, Hugging Face (Docker Space), Vercel, Resend.
-- [ ] Create the `server/`, `web/`, `db/`, `scripts/` and `.github/workflows/` folders, plus `.env.example` files for server and web. Add `.env*` to `.gitignore`.
-- [ ] `server/`: FastAPI with `GET /health`, and a Dockerfile (python:3.11-slim, CPU-only torch, `opencv-python-headless`, ffmpeg) that loads `models/best.pt` at startup.
-- [ ] `deploy-space.yml`: on push to `main`, copy `server/`, `processing/`, `detection/` and `models/` into a build folder and push it to the Space.
-- [ ] `web/`: Next.js (TypeScript, App Router, Tailwind) with a placeholder home page, connected to Vercel.
+- [x] Create a `sprint-0` branch. Work on short-lived feature branches merged into `main`.
+- [x] Create `webapp/` with `server/`, `web/`, `db/`, `scripts/`, `docs/`, plus `.env.example` files for server and web. Ignore real `.env` files in git.
+- [x] `webapp/server/`: FastAPI with `GET /health`; the model loads from `models/best.pt` in the background at startup.
+- [x] `webapp/run_api.py`: one command to start the API from any folder, reloading only on Python changes.
+- [x] `webapp/web/`: Next.js (TypeScript, App Router, Tailwind) with a placeholder home page and a live API status badge.
+- [x] `webapp/docs/SETUP.md`: local setup guide for every service.
+- [x] Park the deployment files (Dockerfile, docker-compose + Caddy, deploy workflow, VPS and Vercel guide) in `webapp/deploy/`.
+- [ ] Create accounts: Supabase, Cloudinary, Resend (needed from Sprints 1, 2 and 6).
 
-**Done when:** the Vercel URL loads, and `GET <space-url>/health` returns `{"model": "ready"}`.
-**Risk:** Docker image size and build time on HF. Fix it here, not in Sprint 2.
+**Done when:** http://localhost:3000 shows the green "Processing server ready" badge, and it turns red and back to green when the API is stopped and restarted.
 
 ### Sprint 1: Database and boundaries
 
 **Goal:** the database knows every authority's area and answers all the location queries.
 
-- [ ] `db/migrations/001_init.sql`: PostGIS, enums, tables, indexes (section 4).
-- [ ] RLS policies: public read for done reports, stages, potholes and the `authorities_public` view (no email column). Writes only with the service role.
-- [ ] RPC functions: `potholes_in_bbox`, `potholes_in_authority`, `reports_near(lat, lng, radius_m default 6.1)`, `authority_for_point`, `search_areas(q)`.
-- [ ] Download boundaries: the 12 city corporations and pourashavas from OSM, upazilas (adm3) and the country outline (adm0) from HDX.
-- [ ] `scripts/import_boundaries.py`: simplify polygons and load them into `authorities` with the right `kind` and `priority`.
-- [ ] `db/seed/authority_contacts.csv` with columns only. Contacts are filled in during Sprint 6.
-- [ ] SQL tests from section 10: 5 m vs 8 m radius, Dhaka North vs Dhaka South points, one rural upazila.
+- [x] `webapp/db/migrations/001_init.sql`: PostGIS, enums, tables (with `admin_areas` added for search and the Bangladesh check), indexes.
+- [x] RLS policies: public read for areas, potholes, done reports and their stages; authority emails hidden with column privileges. Writes only with the service role.
+- [x] Functions: `in_bangladesh`, `authority_for_point`, `potholes_in_bbox`, `potholes_in_area`, `reports_near` (default 6.1 m), `search_areas`, `area_boundary`, and server-only `cluster_report`.
+- [x] `webapp/scripts/migrate.py`: applies pending migrations and records them.
+- [x] `webapp/scripts/import_boundaries.py`: BBS boundaries from geoBoundaries (country, divisions, districts, upazilas), one LGED authority per upazila, city corporations and Dhaka Cantonment from `urban_authority_areas.csv`. Safe to re-run.
+- [x] `webapp/db/seed/authority_contacts.csv` with columns only. Contacts are filled in during Sprint 6.
+- [x] `webapp/server/tests/test_geo_db.py`: Bangladesh check, 11 hand-picked locations, 5 m vs 8 m radius, clustering, area search, RLS.
+- [x] Run the migration, import and tests against the Supabase project (29 tests pass).
+- [ ] Check `urban_authority_areas.csv` against official ward maps (rows marked `partial` first).
 
-**Done when:** `authority_for_point` returns the correct authority for 10 hand-picked coordinates across several divisions.
+**Done when:** `authority_for_point` returns the correct authority for 10 hand-picked coordinates across several divisions (the tests cover 11).
 
 ### Sprint 2: Processing API
 
 **Goal:** an image sent with `curl` ends up as six images in Cloudinary and a pothole on the database.
 
 - [ ] Add `detect()` to `detection/draw.py` and make `annotate` use it. Check that the desktop app still works.
-- [ ] `server/app/pipeline.py`: resize to 1280 px, run the 4 DIP steps and detection, return the stages and detections.
-- [ ] `server/app/location.py`: EXIF GPS with Pillow, the Bangladesh point-in-polygon check through the database.
-- [ ] `server/app/storage.py`: upload to `roadvision/<report_id>/<stage>`, and delete a folder.
-- [ ] `server/app/db.py`: insert the report, cluster it into a pothole within 6.1 m (in one transaction), set the authority, write stage rows.
-- [ ] `server/app/auth.py`: verify the Supabase JWT.
+- [ ] `webapp/server/app/pipeline.py`: resize to 1280 px, run the 4 DIP steps and detection, return the stages and detections.
+- [ ] `webapp/server/app/location.py`: EXIF GPS with Pillow, the Bangladesh point-in-polygon check through the database.
+- [ ] `webapp/server/app/storage.py`: upload to `roadvision/<report_id>/<stage>`, and delete a folder.
+- [ ] `webapp/server/app/db.py`: insert the report, cluster it into a pothole within 6.1 m (in one transaction), set the authority, write stage rows.
+- [ ] `webapp/server/app/auth.py`: verify the Supabase JWT.
 - [ ] `POST /reports` returns `202` with `report_id` and processes in a background task. `GET /reports/{id}` returns the status.
 - [ ] `no_pothole` handling: delete the Cloudinary folder and keep only the database row.
-- [ ] `server/tests/`: pipeline, EXIF, and clustering against a test database.
+- [ ] `webapp/server/tests/`: pipeline, EXIF, and clustering against a test database.
 
-**Done when:** a geotagged pothole photo sent to the deployed Space produces six images in Cloudinary and a new `potholes` row with the right authority.
+**Done when:** a geotagged pothole photo sent to the local API produces six images in Cloudinary and a new `potholes` row with the right authority.
 
 ### Sprint 3: Web report flow
 
@@ -382,8 +329,9 @@ gantt
 - [ ] `/report/new`: *Take photo* (`capture="environment"`) and *Upload photo/video* buttons.
 - [ ] Location: `exifr` on the original file, then `navigator.geolocation` with accuracy, then a draggable pin on a small map. Show where the location came from.
 - [ ] Downscale to 1600 px in the browser after reading EXIF, then upload with the JWT.
-- [ ] Progress screen: subscribe to the report row with Supabase realtime, with polling as a fallback for when the Space is waking up.
+- [ ] Progress screen: subscribe to the report row with Supabase realtime, with polling as a fallback.
 - [ ] Result screen: detected image, pothole count, authority name and a link to the pipeline page (built in Sprint 5).
+- [ ] Phone testing: a Next.js rewrite from `/api/*` to `localhost:7860`, so the phone needs only one address, and a Cloudflare quick tunnel for HTTPS (the camera and location need it). See `webapp/docs/SETUP.md` section 5.
 
 **Done when:** a photo taken on a real Android phone and one on an iPhone both appear in the database with a sensible location.
 
@@ -417,13 +365,12 @@ gantt
 **Goal:** each authority automatically gets a daily summary of new potholes in its area.
 
 - [ ] **Manual task:** find and verify contact emails for the 12 city corporations and a few pilot upazilas on official `.gov.bd` sites. Fill in `authority_contacts.csv` and import it.
-- [ ] Verify a sending domain in Resend.
-- [ ] `server/app/notify.py`: pick potholes using the rules in section 5, build one HTML email per authority, send it, write `notifications` rows and mark potholes `notified`.
-- [ ] `POST /jobs/digest`, protected by a secret header. `digest.yml` runs it daily at 09:00 Bangladesh time.
+- [ ] `webapp/server/app/notify.py`: pick potholes using the rules in section 5, build one HTML email per authority, send it, write `notifications` rows and mark potholes `notified`.
+- [ ] `POST /jobs/digest`, protected by a secret header, and `webapp/scripts/run_digest.py` to call it. Optionally schedule it daily with Windows Task Scheduler.
 - [ ] `NOTIFY_LIVE=false` sends everything to your test inbox, and `notify_enabled` must be true per authority.
 - [ ] `/authority/[id]`: a public page with that authority's map, open potholes, and the date of the last notification.
 
-**Done when:** a manual run of `digest.yml` delivers a correct digest for Dhaka South to the test inbox, and running it again the same day sends nothing new.
+**Done when:** a manual run of `run_digest.py` delivers a correct digest for Dhaka South to the test inbox, and running it again the same day sends nothing new.
 
 ### Sprint 7: Video and hardening
 
@@ -432,27 +379,26 @@ gantt
 - [ ] Video upload: read GPS with `ffprobe`, sample 1 frame per second (30 at most), run the full pipeline on the best frame, and discard the video.
 - [ ] Limits: 10 MB per image, 50 MB and 60 s per video, 20 reports per user per day (checked in the database).
 - [ ] Admin role: reject a report, which hides it and deletes its Cloudinary folder.
-- [ ] `keepalive.yml`: every 3 days, query Supabase and call `/health` on the Space.
-- [ ] Error and empty states: Space waking up, upload failed, location outside Bangladesh, no pothole found.
+- [ ] Error and empty states: API unreachable, upload failed, location outside Bangladesh, no pothole found.
 - [ ] Structured logs in the API, and a usage check against the Cloudinary and Supabase dashboards.
 
 **Done when:** a 30-second phone video produces a report, and the 21st upload of the day is refused with a clear message.
 
-### Sprint 8: Beta launch
+### Sprint 8: Local beta and polish
 
-**Goal:** real people use the app in one city, and launch-blocking issues are fixed.
+**Goal:** a few people try the app through the tunnel, and the rough edges are fixed.
 
 - [ ] PWA: manifest, icons, "Add to home screen".
 - [ ] Bangla translation of the main screens (`next-intl`).
 - [ ] Privacy page: what is stored, that EXIF is stripped from public images, and how to request deletion.
-- [ ] Closed beta with 10–20 users in Dhaka. Collect feedback and fix the top issues.
-- [ ] Turn on `NOTIFY_LIVE` for verified authorities only.
-- [ ] Update `README.md` with the web app architecture, setup and deploy steps.
+- [ ] Short test sessions with 5–10 people over the Cloudflare tunnel. Collect feedback and fix the top issues.
+- [ ] Update `README.md` with the web app architecture and local setup.
 
-**Done when:** beta users have submitted at least 50 real reports, and no critical bugs are open.
+**Done when:** testers have submitted at least 30 real reports, and no critical bugs are open.
 
-### Backlog (after launch)
+### Backlog
 
+- **Going online:** follow `webapp/deploy/README.md` (VPS + Caddy for the API, Vercel for the website). Then verify a sending domain in Resend and turn on `NOTIFY_LIVE` for verified authorities only.
 - Authorities log in and mark potholes as acknowledged or fixed.
 - RHD routing for national highways using OSM road classes.
 - Severity score from mask area and number of reports.
@@ -464,8 +410,8 @@ gantt
 
 ## 10. Verification
 
-- **Pipeline unit tests** (`server/tests`): run `pipeline.run` on `screenshots/` images and check that six stages come back with the expected shapes and that the detected count is ≥ 1 on the pothole sample.
+- **Pipeline unit tests** (`webapp/server/tests`): run `pipeline.run` on `screenshots/` images and check that six stages come back with the expected shapes and that the detected count is ≥ 1 on the pothole sample.
 - **Location tests:** a geotagged JPEG returns the right latitude and longitude; a stripped JPEG returns `None`; a point in India is rejected.
 - **SQL tests:** insert reports 5 m and 8 m from a point. The radius query returns only the 5 m one. Clustering attaches the 5 m report to the existing pothole and creates a new pothole for the 8 m one. Known coordinates in Dhaka North and Dhaka South resolve to the correct city corporation.
-- **End to end on a real phone** (deployed URLs): photograph a pothole. Check that `roadvision/<report_id>/` in Cloudinary has 6 images, the pin appears on the map, the 20 ft page lists the photo, and the pipeline viewer shows all stages. Run `digest.yml` by hand and confirm the email arrives in the test inbox.
-- **Cold start:** after the Space has slept, an upload still finishes, with the UI showing "processing…" instead of an error.
+- **End to end on a real phone** (through the Cloudflare tunnel): photograph a pothole. Check that `roadvision/<report_id>/` in Cloudinary has 6 images, the pin appears on the map, the 20 ft page lists the photo, and the pipeline viewer shows all stages. Run `run_digest.py` and confirm the email arrives in the test inbox.
+- **Restart resilience:** stop the API (`Ctrl+C`) during an upload and start it again. The report ends as `failed` (not stuck on `processing`), and the UI says so.
