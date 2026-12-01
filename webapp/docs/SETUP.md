@@ -297,6 +297,41 @@ The website only needs the cloud name to build image links. Sprint 4 adds `NEXT_
 
 **Free plan:** 25 credits per month, shared between storage, bandwidth and image transformations. Check usage under **Settings → Usage** (or the dashboard) now and then.
 
+Each report with potholes stores six JPEGs (about 0.5–1 MB in total) under `roadvision/<report_id>/`. Photos where no pothole is found are not stored at all. To use a different folder, set `CLOUDINARY_FOLDER`.
+
+### 7.1 Try the processing API (Sprint 2)
+
+With `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `CLOUDINARY_URL` in `webapp/server/.env`:
+
+```bash
+pip install -r webapp/server/requirements-dev.txt
+python webapp/scripts/migrate.py            # applies 002_report_details.sql
+python webapp/run_api.py                     # terminal 1
+python webapp/scripts/smoke_upload.py        # terminal 2
+```
+
+`smoke_upload.py` signs in as a development user (`dev@roadvision.local`, created in your Supabase project the first time; no email is sent), uploads the test photo at Motijheel, waits, and prints the six Cloudinary image links. Open the `detected` link to see the result. You can also pass your own photo:
+
+```bash
+python webapp/scripts/smoke_upload.py path/to/photo.jpg --lat 23.7925 --lng 90.4078
+```
+
+To call the API yourself, get a token with `python webapp/scripts/dev_token.py` and send it as `Authorization: Bearer <token>`. The interactive docs at http://localhost:7860/docs list every endpoint.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /reports` | Upload a photo (`file`) with `lat`, `lng`, `location_source` (`device` or `manual`), optional `accuracy_m` and `captured_at`. GPS inside the photo takes priority. Returns `202` with the report id, the location used and the responsible authority; processing continues in the background. |
+| `GET /reports/{id}` | Status (`processing`, `done`, `no_pothole`, `failed`), detections, pothole, authority and the six stage images. Unfinished reports are only visible to their owner. |
+| `GET /health` | Whether the model, database and image storage are ready. |
+
+Without Cloudinary you can still try everything by adding `STORAGE=memory` to `webapp/server/.env`. Images then only live in the API's memory and disappear when it stops, so delete test reports afterwards.
+
+**Run all server tests** (database, pipeline and API; about a minute, nothing is left behind):
+
+```bash
+python -m pytest webapp/server/tests
+```
+
 ---
 
 ## 8. Resend: emails to authorities *(Sprint 6)*
@@ -331,6 +366,8 @@ Put it in `webapp/server/.env`. Running the daily digest locally is covered in S
 | `NEXT_PUBLIC_SUPABASE_URL` | no | | ✓ | 3 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | no* | | ✓ | 3 |
 | `CLOUDINARY_URL` | **yes** | ✓ | | 2 |
+| `CLOUDINARY_FOLDER` | no | ✓ (default `roadvision`) | | 2 |
+| `STORAGE` | no | ✓ (`memory` = no Cloudinary, for testing) | | 2 |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` | no | | ✓ | 4 |
 | `RESEND_API_KEY` | **yes** | ✓ | | 6 |
 | `DIGEST_SECRET` | **yes** | ✓ | | 6 |

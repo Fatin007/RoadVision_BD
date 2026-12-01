@@ -12,18 +12,29 @@ REPO_ROOT = SERVER_DIR.parent.parent
 # Real environment variables win over the file.
 load_dotenv(SERVER_DIR / ".env", override=False)
 
+# Upload and processing limits
+MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_MB", "10")) * 1024 * 1024
+MAX_IMAGE_SIDE = int(os.getenv("MAX_IMAGE_SIDE", "1280"))   # longest side processed and stored
+CLUSTER_RADIUS_M = 6.1                                       # 20 ft
+
+
+def env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip().strip('"').strip("'")
+
+
+def require(name: str, hint: str) -> str:
+    value = env(name)
+    if not value:
+        raise RuntimeError(f"{name} is not set in webapp/server/.env ({hint}).")
+    return value
+
 
 # Query options that some tools add to Supabase connection strings but libpq rejects.
 _NON_LIBPQ_OPTIONS = {"pgbouncer", "connection_limit", "pool_timeout", "schema"}
 
 
 def database_url() -> str:
-    url = os.getenv("DATABASE_URL", "").strip().strip('"').strip("'")
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL is not set. Add the Supabase Session pooler connection string to "
-            "webapp/server/.env (see webapp/docs/SETUP.md, section 6)."
-        )
+    url = require("DATABASE_URL", "Supabase Session pooler connection string, see webapp/docs/SETUP.md section 6")
     parts = urlsplit(url)
     if parts.query:
         kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
@@ -43,3 +54,23 @@ def connect(**kwargs):
     kwargs.setdefault("prepare_threshold", None)
     kwargs.setdefault("connect_timeout", 15)
     return psycopg.connect(database_url(), **kwargs)
+
+
+def supabase_url() -> str:
+    return require("SUPABASE_URL", "Project URL from the Supabase dashboard").rstrip("/")
+
+
+def supabase_secret_key() -> str:
+    return require("SUPABASE_SECRET_KEY", "sb_secret_... key from the Supabase dashboard")
+
+
+def jwks_url() -> str:
+    return env("SUPABASE_JWKS_URL") or f"{supabase_url()}/auth/v1/.well-known/jwks.json"
+
+
+def cloudinary_url() -> str:
+    return require("CLOUDINARY_URL", "cloudinary://<api_key>:<api_secret>@<cloud_name>, see SETUP.md section 7")
+
+
+def cloudinary_folder() -> str:
+    return env("CLOUDINARY_FOLDER", "roadvision") or "roadvision"
