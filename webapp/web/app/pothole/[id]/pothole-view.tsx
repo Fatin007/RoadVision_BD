@@ -108,7 +108,13 @@ export default function PotholeView() {
           {p.authority_name && (
             <div className="rounded-xl border border-line bg-surface p-4 text-sm">
               <div className="text-faint">Responsible authority</div>
-              <div className="mt-0.5 font-medium">{p.authority_name}</div>
+              <div className="mt-0.5 font-medium">
+                {p.authority_id != null ? (
+                  <Link href={`/authority/${p.authority_id}`} className="hover:text-accent hover:underline">{p.authority_name}</Link>
+                ) : (
+                  p.authority_name
+                )}
+              </div>
               {p.authority_name_bn && <div className="text-muted">{p.authority_name_bn}</div>}
               {p.authority_kind && <div className="mt-1 text-xs text-faint">{KIND_LABEL[p.authority_kind] ?? p.authority_kind}</div>}
               {p.boundary_quality === "approximate" && (

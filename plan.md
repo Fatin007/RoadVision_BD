@@ -373,11 +373,14 @@ gantt
 
 **Goal:** each authority automatically gets a daily summary of new potholes in its area.
 
-- [ ] **Manual task:** find and verify contact emails for the 12 city corporations and a few pilot upazilas on official `.gov.bd` sites. Fill in `authority_contacts.csv` and import it.
-- [ ] `webapp/server/app/notify.py`: pick potholes using the rules in section 5, build one HTML email per authority, send it, write `notifications` rows and mark potholes `notified`.
-- [ ] `POST /jobs/digest`, protected by a secret header, and `webapp/scripts/run_digest.py` to call it. Optionally schedule it daily with Windows Task Scheduler.
-- [ ] `NOTIFY_LIVE=false` sends everything to your test inbox, and `notify_enabled` must be true per authority.
-- [ ] `/authority/[id]`: a public page with that authority's map, open potholes, and the date of the last notification.
+- [x] `webapp/server/app/notify.py`: picks potholes (≥ 2 different reporters, or confidence ≥ 0.6; not in a digest of the same mode in 14 days; open or notified), one HTML + plain-text email per authority (English and Bangla intro, photos, Google Maps and pothole links), sends through Resend with an idempotency key, records `notifications`, marks potholes `notified` in live mode.
+- [x] Test mode by default (`NOTIFY_LIVE=false`): every digest goes to `NOTIFY_TEST_INBOX`, recorded as `test`, potholes not marked, so test runs never block or reach real authorities. Live mode needs `notify_enabled`, an email and a verified date.
+- [x] `webapp/scripts/run_digest.py` (`--dry-run`, `--preview file.html`) and `POST /jobs/digest` protected by `X-Digest-Secret`. Daily schedule with Windows Task Scheduler (SETUP 8.3).
+- [x] `/authority/[id]`: map with the boundary and potholes, counts by status, date of the last email; linked from pothole pages and the map search. Migration `005`: `authority_summary` (returns no contacts).
+- [x] `authority_contacts.csv` gains `notify_enabled`; `import_boundaries.py --contacts-only` applies it.
+- [x] Tests: `test_notify.py` (11: rules, test vs live, no repeats, failures, dry run, HTML escaping) and the endpoint's secret (2).
+- [x] Add `RESEND_API_KEY` and `NOTIFY_TEST_INBOX`, then send a real test digest (sent 2026-12-02; a second run sent nothing).
+- [ ] **Manual, before going live:** verify contacts on official `.gov.bd` sites, delete test reports, verify a sending domain (SETUP 8.4).
 
 **Done when:** a manual run of `run_digest.py` delivers a correct digest for Dhaka South to the test inbox, and running it again the same day sends nothing new.
 

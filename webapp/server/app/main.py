@@ -3,11 +3,13 @@
 POST /reports        upload a photo; returns 202 at once and processes in the background
 GET  /reports/{id}   status and results of a report
 GET  /health         model, database and storage status
+POST /jobs/digest    send the daily email digest to authorities (needs X-Digest-Secret)
 
 Uploads are processed one at a time on a single worker thread, which keeps memory
 use predictable on a small machine.
 """
 
+import hmac
 import logging
 import threading
 import uuid
@@ -15,12 +17,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from detection.model import MODEL_PATH, load_model
 
-from . import db, settings
+from . import db, notify, settings
 from .auth import User, current_user, optional_user
 from .location import BANGLADESH_TZ, read_photo_meta
 from .media import NotAnImage, decode_image, encode_jpeg
@@ -248,3 +250,19 @@ def get_report(report_id: str, user: User | None = Depends(optional_user)):
     for stage in report["stages"].values():
         stage["url"] = url(stage["public_id"]) if url else None
     return report
+
+
+@app.post("/jobs/digest")
+def send_digest(dry_run: bool = False, x_digest_secret: str | None = Header(default=None)):
+    """Build and send today's authority digests. For a scheduler; protected by DIGEST_SECRET."""
+    secret = settings.env("DIGEST_SECRET")
+    if not secret:
+        raise HTTPException(503, "DIGEST_SECRET is not set on the server.")
+    if not x_digest_secret or not hmac.compare_digest(x_digest_secret, secret):
+        raise HTTPException(401, "Wrong or missing X-Digest-Secret header.")
+    if state.database_status != "ready":
+        raise HTTPException(503, "Database isn't available.")
+    try:
+        return notify.run_digest(dry_run=dry_run)
+    except RuntimeError as exc:  # e.g. missing RESEND_API_KEY / NOTIFY_TEST_INBOX
+        raise HTTPException(503, str(exc))

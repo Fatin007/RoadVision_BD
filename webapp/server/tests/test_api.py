@@ -198,3 +198,20 @@ def test_upload_requires_sign_in(client):
 def test_health_reports_all_parts(client):
     body = client.get("/health").json()
     assert body["model"] == "ready" and body["database"] == "ready" and body["storage"]
+
+
+# --- Digest endpoint -------------------------------------------------------------------------
+
+def test_digest_endpoint_needs_the_secret(client, monkeypatch):
+    monkeypatch.setenv("DIGEST_SECRET", "s3cret-for-tests")
+    assert client.post("/jobs/digest?dry_run=true").status_code == 401
+    assert client.post("/jobs/digest?dry_run=true", headers={"X-Digest-Secret": "wrong"}).status_code == 401
+    resp = client.post("/jobs/digest?dry_run=true", headers={"X-Digest-Secret": "s3cret-for-tests"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["dry_run"] is True and body["mode"] in ("test", "live")
+
+
+def test_digest_endpoint_is_off_without_a_secret(client, monkeypatch):
+    monkeypatch.setenv("DIGEST_SECRET", "")
+    assert client.post("/jobs/digest", headers={"X-Digest-Secret": "anything"}).status_code == 503

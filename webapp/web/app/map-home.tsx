@@ -143,6 +143,11 @@ export default function MapHome() {
                   ? "Counting potholes…"
                   : `${selected.count} pothole${selected.count === 1 ? "" : "s"} reported in this area`}
               </div>
+              {selected.hit.area_type === "authority" && (
+                <Link href={`/authority/${selected.hit.id}`} className="inline-block text-xs text-accent hover:underline">
+                  Authority page →
+                </Link>
+              )}
               {selected.hit.subtype === "city_corporation" && (
                 <div className="text-xs text-faint">City corporation boundary is approximate.</div>
               )}

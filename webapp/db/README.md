@@ -2,9 +2,9 @@
 
 | Path | What it is |
 |---|---|
-| [migrations/](migrations/) | SQL files applied in order by `python webapp/scripts/migrate.py` (`001` schema, `002` per-report detection details, `003` pothole details for the pothole page, `004` report page and My reports). Never edit a migration that has already been applied; add a new numbered file instead. |
+| [migrations/](migrations/) | SQL files applied in order by `python webapp/scripts/migrate.py` (`001` schema, `002` per-report detection details, `003` pothole details for the pothole page, `004` report page and My reports, `005` authority page summary). Never edit a migration that has already been applied; add a new numbered file instead. |
 | [seed/urban_authority_areas.csv](seed/urban_authority_areas.csv) | Which BBS areas (thanas / upazilas) make up each city corporation and the Dhaka Cantonment Board. |
-| [seed/authority_contacts.csv](seed/authority_contacts.csv) | Verified contact details for authorities. Filled in during Sprint 6. |
+| [seed/authority_contacts.csv](seed/authority_contacts.csv) | Hand-verified contact details for authorities, and whether each may receive emails (`notify_enabled`). Apply with `import_boundaries.py --contacts-only`. See `docs/SETUP.md` section 8.4. |
 | `data/` | Downloaded boundary files. Git-ignored; re-created by `import_boundaries.py`. |
 
 ## Tables
