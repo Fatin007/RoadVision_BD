@@ -82,3 +82,12 @@ def optional_user(authorization: str | None = Header(default=None)) -> User | No
     """FastAPI dependency: the signed-in user if a valid token was sent, else None."""
     token = _bearer(authorization)
     return verify_token(token) if token else None
+
+
+def delete_auth_user(user_id: str) -> None:
+    """Remove a user from Supabase Auth (admin API, needs SUPABASE_SECRET_KEY)."""
+    key = settings.supabase_secret_key()
+    resp = httpx.delete(f"{settings.supabase_url()}/auth/v1/admin/users/{user_id}",
+                        headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=15)
+    if resp.status_code not in (200, 204, 404):   # 404: already gone
+        raise RuntimeError(f"Supabase refused to delete the user ({resp.status_code})")

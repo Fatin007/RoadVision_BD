@@ -96,33 +96,14 @@ export const potholeDetail = async (id: number) =>
 export const reportsNear = (lat: number, lng: number, radius = RADIUS_M) =>
   call<NearbyReport>("reports_near", { p_lat: lat, p_lng: lng, p_radius_m: radius });
 
-export const STATUS_STYLE: Record<PotholeStatus, { label: string; color: string }> = {
-  open: { label: "Reported", color: "#ef4444" },
-  notified: { label: "Authority notified", color: "#f59e0b" },
-  acknowledged: { label: "Acknowledged", color: "#3b82f6" },
-  fixed: { label: "Fixed", color: "#22c55e" },
+export const STATUS_STYLE: Record<PotholeStatus, { color: string }> = {
+  open: { color: "#ef4444" },
+  notified: { color: "#f59e0b" },
+  acknowledged: { color: "#3b82f6" },
+  fixed: { color: "#22c55e" },
 };
 
-export const AREA_KIND_LABEL: Record<string, string> = {
-  city_corporation: "City corporation",
-  cantonment_board: "Cantonment",
-  division: "Division",
-  district: "District",
-  upazila: "Upazila / thana",
-};
 
-export function timeAgo(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  const units: [number, string][] = [[86400 * 365, "year"], [86400 * 30, "month"], [86400, "day"], [3600, "hour"], [60, "minute"]];
-  for (const [secs, name] of units) {
-    if (s >= secs) {
-      const n = Math.floor(s / secs);
-      return `${n} ${name}${n === 1 ? "" : "s"} ago`;
-    }
-  }
-  return "just now";
-}
 
 // --- Report pages ------------------------------------------------------------------------
 
@@ -176,12 +157,12 @@ export const reportDetail = async (id: string) =>
 /** The signed-in user's reports, newest first. */
 export const myReports = () => call<MyReport>("my_reports", { p_limit: 100 });
 
-export const REPORT_STATUS: Record<ReportDetail["status"], { label: string; tone: string }> = {
-  processing: { label: "Processing", tone: "text-amber-300" },
-  done: { label: "Recorded", tone: "text-green-400" },
-  no_pothole: { label: "No pothole found", tone: "text-muted" },
-  failed: { label: "Failed", tone: "text-red-400" },
-  rejected: { label: "Removed", tone: "text-faint" },
+export const REPORT_STATUS: Record<ReportDetail["status"], { tone: string }> = {
+  processing: { tone: "text-amber-300" },
+  done: { tone: "text-green-400" },
+  no_pothole: { tone: "text-muted" },
+  failed: { tone: "text-red-400" },
+  rejected: { tone: "text-faint" },
 };
 
 /** Is the signed-in user an admin (may reject reports)? False when signed out. */
@@ -196,11 +177,6 @@ export async function inBangladesh(lat: number, lng: number): Promise<boolean | 
   return error ? null : data === true; // null: couldn't check, let the server decide
 }
 
-/** "0:07" */
-export function clock(seconds: number): string {
-  const s = Math.round(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
 
 export const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
@@ -226,10 +202,3 @@ export type AuthoritySummary = {
 export const authoritySummary = async (id: number) =>
   (await call<AuthoritySummary>("authority_summary", { p_id: id }))[0] ?? null;
 
-export const AUTHORITY_KIND_LABEL: Record<string, string> = {
-  city_corporation: "City corporation",
-  cantonment_board: "Cantonment board",
-  pourashava: "Pourashava",
-  upazila_lged: "Upazila (LGED Upazila Engineer)",
-  rhd: "Roads and Highways Department",
-};

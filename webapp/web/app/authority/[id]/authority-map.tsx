@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from "react-leaflet";
 
 import { STATUS_STYLE, type AreaOutline, type PotholePin } from "@/lib/data";
+import { useT } from "@/lib/i18n";
 
 function Outline({ outline }: { outline: AreaOutline }) {
   const map = useMap();
@@ -24,6 +25,7 @@ function Outline({ outline }: { outline: AreaOutline }) {
 }
 
 export default function AuthorityMap({ outline, pins }: { outline: AreaOutline; pins: PotholePin[] }) {
+  const t = useT();
   return (
     <MapContainer
       bounds={[[outline.south, outline.west], [outline.north, outline.east]]}
@@ -46,8 +48,8 @@ export default function AuthorityMap({ outline, pins }: { outline: AreaOutline; 
             pathOptions={{ color: "#0f1115", weight: 2, fillColor: color, fillOpacity: 1 }}
           >
             <Popup>
-              <a href={`/pothole/${p.id}`}>Pothole #{p.id}</a> · {STATUS_STYLE[p.status].label} · {p.report_count} report
-              {p.report_count === 1 ? "" : "s"}
+              <a href={`/pothole/${p.id}`}>{t("common.potholeN", { id: p.id })}</a> · {t(`pstatus.${p.status}`)} ·{" "}
+              {t("common.reports", { n: p.report_count })}
             </Popup>
           </CircleMarker>
         );

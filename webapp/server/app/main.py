@@ -3,7 +3,10 @@
 POST /reports              upload a photo or video; returns 202 at once and processes in the background
 GET  /reports/{id}         status and results of a report
 POST /reports/{id}/reject  admins: hide a report and delete its images
+DELETE /reports/{id}       delete one of your own reports, with its images
 GET  /me/quota             how many reports the signed-in user can still send today
+DELETE /me                 delete your account and everything you reported
+POST /feedback             a message from a tester (signing in is optional)
 GET  /health               model, database, storage and video status
 POST /jobs/digest          send the daily email digest to authorities (needs X-Digest-Secret)
 
@@ -23,14 +26,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from detection.model import MODEL_PATH, load_model
 
 from . import db, logs, notify, settings, video
-from .auth import User, current_user, optional_user
+from .auth import User, current_user, delete_auth_user, optional_user
 from .location import BANGLADESH_TZ, read_photo_meta
 from .logs import fields
 from .media import NotAnImage, decode_image, encode_jpeg
@@ -126,7 +129,7 @@ origins = [o.strip() for o in settings.env("WEB_ORIGIN", "http://localhost:3000"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -447,6 +450,86 @@ def reject_report(report_id: str, reason: str | None = Body(None, embed=True, ma
     log.info("report rejected", extra=fields(report_id=report_id, admin=user.id and user.id[:8],
                                              pothole_id=outcome["pothole_id"], already=outcome["already"]))
     return {"id": report_id, "status": "rejected", "pothole_id": outcome["pothole_id"]}
+
+
+def _check_report_id(report_id: str) -> None:
+    try:
+        uuid.UUID(report_id)
+    except ValueError:
+        raise HTTPException(404, "Report not found.")
+    if state.database_status != "ready":
+        raise HTTPException(503, "Database isn't available.")
+
+
+def _delete_images(report_id: str) -> None:
+    if state.storage is not None:
+        state.storage.delete_report(report_id)   # failures are logged, not fatal
+
+
+@app.delete("/reports/{report_id}")
+def delete_my_report(report_id: str, user: User = Depends(current_user)):
+    """Delete one of your own reports for good: the row, its images, and its pin if no other report remains."""
+    _check_report_id(report_id)
+    outcome = db.delete_own_report(report_id, user.id) if user.id else None
+    if outcome is None:
+        raise HTTPException(404, "Report not found.")
+    _delete_images(report_id)
+    log.info("report deleted by owner", extra=fields(report_id=report_id, pothole_id=outcome["pothole_id"]))
+    return {"id": report_id, "deleted": True, "pothole_id": outcome["pothole_id"]}
+
+
+@app.delete("/me")
+def delete_my_account(user: User = Depends(current_user)):
+    """Delete everything the user reported (rows and images), then their account."""
+    if state.database_status != "ready":
+        raise HTTPException(503, "Database isn't available.")
+    if not user.id:
+        raise HTTPException(400, "No account to delete.")
+    deleted = 0
+    for report_id in db.own_report_ids(user.id):
+        if db.delete_own_report(report_id, user.id) is not None:
+            _delete_images(report_id)
+            deleted += 1
+    try:
+        delete_auth_user(user.id)
+    except Exception:
+        log.exception("account deletion failed", extra=fields(user=user.id[:8], reports_deleted=deleted))
+        raise HTTPException(502, f"Your {deleted} report(s) were deleted, but the account itself couldn't be "
+                                 "removed. Please try again in a minute.")
+    log.info("account deleted", extra=fields(user=user.id[:8], reports_deleted=deleted))
+    return {"deleted": True, "reports_deleted": deleted}
+
+
+FEEDBACK_PER_USER_PER_DAY = 30
+FEEDBACK_ALL_PER_DAY = 500
+
+
+@app.post("/feedback", status_code=status.HTTP_201_CREATED)
+def send_feedback(
+    request: Request,
+    message: str = Body(..., embed=True, min_length=1, max_length=2000),
+    page: str | None = Body(None, embed=True, max_length=200),
+    lang: str | None = Body(None, embed=True),
+    user: User | None = Depends(optional_user),
+):
+    """Testers' feedback. Signing in is optional, so people who can't sign in can say so."""
+    if state.database_status != "ready":
+        raise HTTPException(503, "Database isn't available.")
+    message = message.strip()
+    if not message:
+        raise HTTPException(422, "Write a message first.")
+    user_id = user.id if user else None
+    mine, total = db.feedback_counts(user_id)
+    if total >= FEEDBACK_ALL_PER_DAY or (user_id and mine >= FEEDBACK_PER_USER_PER_DAY):
+        raise HTTPException(429, "Thanks! We've had a lot of feedback today. Please try again tomorrow.")
+    feedback_id = db.add_feedback(
+        user_id=user_id, message=message,
+        page=(page or "")[:200] or None,
+        lang=lang if lang in ("en", "bn") else None,
+        user_agent=(request.headers.get("user-agent") or "")[:300] or None,
+    )
+    log.info("feedback received", extra=fields(feedback_id=feedback_id, signed_in=bool(user_id), page=page))
+    return {"id": feedback_id}
 
 
 @app.post("/jobs/digest")

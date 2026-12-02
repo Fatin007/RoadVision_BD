@@ -7,6 +7,8 @@ RoadVision BD is a desktop application that finds potholes in road images, video
 
 The GUI is built with Tkinter and uses a dark theme. Model loading runs in a background thread, and video and camera frames are processed inside the Tk event loop, so the window stays responsive.
 
+The same pipeline also powers a **web app** in [`webapp/`](webapp/): people in Bangladesh report potholes from their phones, and each one is mapped and sent to the responsible city corporation or upazila. See [Web app](#web-app).
+
 ![Demo](screenshots/demo.gif)
 
 ---
@@ -14,6 +16,7 @@ The GUI is built with Tkinter and uses a dark theme. Model loading runs in a bac
 ## Table of contents
 
 - [Features](#features)
+- [Web app](#web-app)
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
@@ -45,6 +48,52 @@ The GUI is built with Tkinter and uses a dark theme. Model loading runs in a bac
 - **High-DPI aware on Windows**: the window scales to the display instead of being bitmap-stretched.
 - **Non-ASCII file paths** work on Windows for both opening and saving (via `np.fromfile`/`cv2.imdecode` and `ndarray.tofile`).
 - **Keyboard shortcuts**: `Ctrl+O` open, `Ctrl+S` save, `Esc` stop a stream.
+
+---
+
+## Web app
+
+`webapp/` is a website for reporting potholes in Bangladesh, built on the same `processing/` and `detection/` code as the desktop app. It currently runs on your own computer (with free cloud services for the database, images and email); phones reach it through a Cloudflare tunnel.
+
+**What it does**
+
+- **Report** with a photo or a short video (up to 60 s) from the phone camera, or by uploading one. The location comes from the photo's or video's GPS, the phone's GPS, or a pin on the map.
+- The server runs the **four DIP steps and YOLO** on the photo (or the best video frame) and stores all six stage images in Cloudinary. Reports within **20 ft** of each other are grouped into one pothole.
+- A **map** of all potholes with area search (divisions, districts, upazilas, city corporations), a page per pothole with every photo taken within 20 ft, and a **step-by-step pipeline viewer** for each report.
+- Each pothole is assigned to the **responsible authority** (city corporation, cantonment board or upazila), which gets one **daily email summary** of new potholes (test inbox only until contacts are verified).
+- **English and Bangla**, installable as an app (PWA), daily upload limit, admin moderation, self-service deletion of reports and accounts, and a feedback form.
+
+```mermaid
+flowchart LR
+    P["Phone browser<br/>Next.js website"] -- "/api (upload)" --> A["FastAPI<br/>EXIF / ffmpeg + DIP + YOLO"]
+    P -- "map, search, reports (RPC)" --> D[("Supabase<br/>Postgres + PostGIS + Auth")]
+    A -- "6 stage images" --> C[("Cloudinary")]
+    A -- "reports, potholes" --> D
+    P -- "images" --> C
+    A -- "daily summary" --> R["Resend email"] --> G["City corporation /<br/>upazila"]
+```
+
+| Part | Folder | Built with |
+|---|---|---|
+| Website | [`webapp/web`](webapp/web) | Next.js 16, React 19, Tailwind CSS 4, Leaflet + OpenStreetMap |
+| Processing API | [`webapp/server`](webapp/server) | FastAPI, OpenCV, Ultralytics YOLO, ffmpeg |
+| Database | [`webapp/db`](webapp/db) | Supabase Postgres + PostGIS, row-level security, BBS boundaries from geoBoundaries |
+| Scripts | [`webapp/scripts`](webapp/scripts) | migrations, boundary import, daily digest, admins, usage, feedback |
+
+**Run it locally** (full guide: [webapp/docs/SETUP.md](webapp/docs/SETUP.md)):
+
+```bash
+pip install -r webapp/server/requirements.txt
+python webapp/scripts/migrate.py                 # once, after filling in webapp/server/.env
+python webapp/run_api.py                         # API on http://127.0.0.1:7860
+
+cd webapp/web && npm install && npm run dev      # website on http://localhost:3000
+```
+
+- Setup, keys and troubleshooting: [webapp/docs/SETUP.md](webapp/docs/SETUP.md)
+- Running a beta test with real people: [webapp/docs/BETA.md](webapp/docs/BETA.md)
+- Plan and sprint history: [plan.md](plan.md)
+- Database schema and data sources: [webapp/db/README.md](webapp/db/README.md)
 
 ---
 
@@ -215,7 +264,16 @@ RoadVision_BD/
 ├── models/
 │   └── best.pt                 # Trained pothole segmentation weights (~6.8 MB)
 │
-└── screenshots/                # Images and GIF used in this README
+├── screenshots/                # Images and GIF used in this README
+│
+└── webapp/                     # The web app (see "Web app" above)
+    ├── run_api.py              # Starts the processing API
+    ├── server/                 # FastAPI app (app/), tests (tests/), requirements
+    ├── web/                    # Next.js website
+    ├── db/                     # SQL migrations and seed data
+    ├── scripts/                # migrate, import_boundaries, run_digest, make_admin, usage, feedback, ...
+    ├── docs/                   # SETUP.md, BETA.md
+    └── deploy/                 # Parked: files for running it on a server later
 ```
 
 ### Module dependencies
@@ -527,10 +585,9 @@ Enables per-monitor DPI awareness on Windows (`SetProcessDpiAwareness(1)`), crea
 
 ## Future work
 
-- Web dashboard deployment
-- Mobile detection app
+- Put the web app online (`webapp/deploy/`) and switch on emails to verified authorities
 - Road damage severity estimation (for example from mask area)
-- GPS tagging and automated pothole reports to local authorities
+- Blurring faces and number plates before images are stored
 - Batch processing for folders of images
 - Exporting annotated videos
 

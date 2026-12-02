@@ -411,3 +411,94 @@ def test_report_rejected_while_processing_is_not_finished(client, real_user, mon
     with db.transaction() as conn:
         assert conn.execute("select status::text from reports where id = %s", (rid,)).fetchone()["status"] == "rejected"
     assert not [k for k in main.state.storage.files if rid in k]
+
+
+# --- People deleting their own data ------------------------------------------------------------
+
+def test_owner_deletes_own_report(client, real_user):
+    resp = upload(client, jpeg(), {"lat": "23.7131", "lng": "90.4353"})
+    rid = resp.json()["id"]
+    pothole_id = wait_until_processed(client, rid)["pothole_id"]
+
+    resp = client.delete(f"/reports/{rid}")
+    assert resp.status_code == 200, resp.text
+    assert not [k for k in main.state.storage.files if rid in k]
+    with db.transaction() as conn:
+        assert conn.execute("select count(*) as n from reports where id = %s", (rid,)).fetchone()["n"] == 0
+        assert conn.execute("select report_count from potholes where id = %s",
+                            (pothole_id,)).fetchone()["report_count"] == 0
+    assert client.delete(f"/reports/{rid}").status_code == 404           # already gone
+
+
+def test_cannot_delete_someone_elses_report(client, real_user, created):
+    main.app.dependency_overrides[auth.current_user] = lambda: TEST_USER   # upload as another user
+    resp = upload(client, blank_jpeg(), MOTIJHEEL)
+    created.append(resp.json()["id"])
+    main.app.dependency_overrides[auth.current_user] = lambda: real_user
+    assert client.delete(f"/reports/{resp.json()['id']}").status_code == 404
+    assert client.delete("/reports/not-a-uuid").status_code == 404
+
+
+def test_delete_account_removes_reports_and_user(client, real_user, monkeypatch):
+    removed = []
+    monkeypatch.setattr(main, "delete_auth_user", removed.append)
+    ids = []
+    for _ in range(2):
+        resp = upload(client, jpeg(), {"lat": "23.7141", "lng": "90.4363"})
+        ids.append(resp.json()["id"])
+        wait_until_processed(client, ids[-1])
+
+    resp = client.delete("/me")
+    assert resp.status_code == 200 and resp.json()["reports_deleted"] == 2
+    assert removed == [real_user.id]
+    assert not [k for k in main.state.storage.files if any(i in k for i in ids)]
+    with db.transaction() as conn:
+        assert conn.execute("select count(*) as n from reports where user_id = %s",
+                            (real_user.id,)).fetchone()["n"] == 0
+
+
+def test_delete_account_reports_supabase_failure(client, real_user, monkeypatch):
+    def fail(_):
+        raise RuntimeError("Supabase down")
+    monkeypatch.setattr(main, "delete_auth_user", fail)
+    resp = client.delete("/me")
+    assert resp.status_code == 502 and "try again" in resp.json()["detail"]
+
+
+# --- Feedback ------------------------------------------------------------------------------------
+
+@pytest.fixture
+def feedback_ids(_conn):
+    ids: list[int] = []
+    yield ids
+    with db.transaction() as conn:
+        conn.execute("delete from feedback where id = any(%s)", (ids,))
+
+
+def test_feedback_without_signing_in(client, feedback_ids):
+    main.app.dependency_overrides[auth.optional_user] = lambda: None
+    try:
+        resp = client.post("/feedback", json={"message": "  The code email never came  ", "page": "/signin",
+                                              "lang": "bn"}, headers={"User-Agent": "TestPhone/1.0"})
+    finally:
+        main.app.dependency_overrides[auth.optional_user] = lambda: TEST_USER
+    assert resp.status_code == 201, resp.text
+    feedback_ids.append(resp.json()["id"])
+    with db.transaction() as conn:
+        row = conn.execute("select user_id, message, page, lang, user_agent from feedback where id = %s",
+                           (feedback_ids[0],)).fetchone()
+    assert row == {"user_id": None, "message": "The code email never came", "page": "/signin",
+                   "lang": "bn", "user_agent": "TestPhone/1.0"}
+
+
+def test_feedback_is_validated(client):
+    assert client.post("/feedback", json={"message": "   "}).status_code == 422
+    assert client.post("/feedback", json={"message": "x" * 2001}).status_code == 422
+    assert client.post("/feedback", json={}).status_code == 422
+
+
+def test_feedback_daily_cap(client, real_user, feedback_ids, monkeypatch):
+    monkeypatch.setattr(main, "FEEDBACK_PER_USER_PER_DAY", 1)
+    resp = client.post("/feedback", json={"message": "first"})
+    feedback_ids.append(resp.json()["id"])
+    assert client.post("/feedback", json={"message": "second"}).status_code == 429

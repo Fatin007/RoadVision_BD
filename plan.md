@@ -401,11 +401,15 @@ gantt
 
 **Goal:** a few people try the app through the tunnel, and the rough edges are fixed.
 
-- [ ] PWA: manifest, icons, "Add to home screen".
-- [ ] Bangla translation of the main screens (`next-intl`).
-- [ ] Privacy page: what is stored, that EXIF is stripped from public images, and how to request deletion.
+- [x] PWA: `app/manifest.ts` (name, icons, shortcuts), generated icons (normal, maskable, Apple, favicon), a minimal service worker that only serves an offline page (`public/sw.js`, never cached), and an **Install app** button (Chrome/Android prompt, iPhone instructions).
+- [x] Bangla translation of every screen. Instead of `next-intl` (which needs `/bn` URLs or cookies, making pages dynamic under Cache Components), a small built-in switch: `lib/i18n.ts` holds English and Bangla side by side (missing translations fail the type check), Bangla digits and dates, Noto Sans Bengali font, choice kept on the device. API error messages are still English.
+- [x] Privacy page (`/privacy`, both languages) matching what the code does, plus self-service deletion: `DELETE /reports/{id}` (owner) and `DELETE /me` (account, all reports and images, then the Supabase user).
+- [x] Feedback button (works signed out; `POST /feedback`, migration `007`, daily caps) and `scripts/feedback.py` to read it.
+- [x] Beta guide [`webapp/docs/BETA.md`](webapp/docs/BETA.md): sign-in for testers, production mode, invitation text in English and Bangla, tasks, monitoring, severity triage.
+- [x] `README.md`: web app overview, architecture, local setup. Production builds can go to `.next-prod` (`NEXT_DIST_DIR`) so they don't break `npm run dev`.
+- [x] Tests: owner and account deletion, feedback (7 new, 104 in total). Checked on phone-width screens (360 px) in both languages.
+- [ ] **Turn on Google sign-in** (or your own SMTP) so testers can sign in (BETA.md 1.1).
 - [ ] Short test sessions with 5–10 people over the Cloudflare tunnel. Collect feedback and fix the top issues.
-- [ ] Update `README.md` with the web app architecture and local setup.
 
 **Done when:** testers have submitted at least 30 real reports, and no critical bugs are open.
 
