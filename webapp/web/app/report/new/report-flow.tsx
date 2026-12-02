@@ -346,8 +346,17 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
           {report.authority_name_bn && <div className="text-muted">{report.authority_name_bn}</div>}
         </div>
       )}
-      <p className="text-xs text-faint">The step-by-step image processing view and the map of all reports arrive in later updates.</p>
-      {again}
+      <div className="flex flex-wrap gap-3">
+        {again}
+        {report.pothole_id != null && (
+          <Link href={`/pothole/${report.pothole_id}`} className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
+            See this pothole
+          </Link>
+        )}
+        <Link href="/" className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
+          Open the map
+        </Link>
+      </div>
     </div>
   );
 }

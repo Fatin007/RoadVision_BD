@@ -208,3 +208,28 @@ def test_browser_cannot_run_clustering(db):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with db.transaction():
             db.execute("select cluster_report(%s)", (rid,))
+
+
+# --- Pothole page -----------------------------------------------------------------------
+
+def test_pothole_detail_returns_location_and_authority(db):
+    lat, lng = free_spot(db)
+    pid = db.execute("select cluster_report(%s)", (add_report(db, lat, lng),)).fetchone()[0]
+    row = db.execute(
+        "select lat, lng, report_count, authority_name from pothole_detail(%s)", (pid,)).fetchone()
+    assert row[0] == pytest.approx(lat, abs=1e-6) and row[1] == pytest.approx(lng, abs=1e-6)
+    assert row[2] == 1 and row[3] == "Dhaka South City Corporation"
+    assert db.execute("select count(*) from pothole_detail(-1)").fetchone()[0] == 0
+
+
+def test_browser_can_use_map_functions(db):
+    """Everything the map and pothole page call must work for the anonymous browser role."""
+    lat, lng = free_spot(db)
+    pid = db.execute("select cluster_report(%s)", (add_report(db, lat, lng),)).fetchone()[0]
+    db.execute("set local role anon")
+    assert db.execute("select count(*) from pothole_detail(%s)", (pid,)).fetchone()[0] == 1
+    assert db.execute("select count(*) from reports_near(%s, %s)", (lat, lng)).fetchone()[0] >= 1
+    assert db.execute("select count(*) from potholes_in_bbox(%s, %s, %s, %s)",
+                      (lng - 0.01, lat - 0.01, lng + 0.01, lat + 0.01)).fetchone()[0] >= 1
+    assert db.execute("select count(*) from search_areas('Dhaka')").fetchone()[0] > 0
+    assert db.execute("select count(*) from area_boundary('admin', (select id from admin_areas where level = 'division' limit 1))").fetchone()[0] == 1
