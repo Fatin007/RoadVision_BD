@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import ReportView from "./report-view";
@@ -54,9 +55,19 @@ async function reportMetadata(id: string): Promise<Metadata> {
   }
 }
 
+/** Renders nothing. It tells Next.js this page is meant to be rendered per request, because its
+ *  metadata depends on the report id; everything outside it still prerenders and prefetches. */
+async function Connection() {
+  await connection();
+  return null;
+}
+
 export default function ReportPage() {
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+      <Suspense>
+        <Connection />
+      </Suspense>
       {/* The report id comes from the URL, so this part renders in the browser. */}
       <Suspense fallback={<p className="text-sm text-muted"><Tr k="common.loading" /></p>}>
         <ReportView />
