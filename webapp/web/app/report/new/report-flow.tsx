@@ -15,7 +15,8 @@ import {
   type Report,
   type UploadResponse,
 } from "@/lib/api";
-import { clock, inBangladesh } from "@/lib/data";
+import { inBangladesh } from "@/lib/data";
+import { clockT, useT, type Key, type T } from "@/lib/i18n";
 import {
   downscalePhoto,
   getDeviceLocation,
@@ -42,20 +43,15 @@ const POLL_MS = 1500;
 const POLL_LIMIT_MS = 5 * 60 * 1000;
 const WEAK_ACCURACY_M = 30;
 
-const SOURCE_LABEL: Record<LocationSource, string> = {
-  exif: "From the photo's GPS",
-  device: "From your device",
-  manual: "Set on the map",
-};
-
-async function freshToken(): Promise<string> {
+async function freshToken(t: T): Promise<string> {
   const { data } = await supabase().auth.getSession();
-  if (!data.session) throw new ApiError("Your session ended. Sign in again.", 401);
+  if (!data.session) throw new ApiError(t("common.sessionEnded"), 401);
   return data.session.access_token;
 }
 
 export default function ReportFlow() {
   const { session, loading, error: configError } = useSession();
+  const t = useT();
 
   const [step, setStep] = useState<Step>("pick");
   const [media, setMedia] = useState<Media | null>(null);
@@ -139,12 +135,12 @@ export default function ReportFlow() {
 
     if (kind === "video") {
       if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-        setError(`That video is ${Math.round(file.size / 1024 / 1024)} MB. Videos can be at most ${MAX_VIDEO_MB} MB: record a shorter clip.`);
+        setError(t("report.videoTooBig", { mb: Math.round(file.size / 1024 / 1024), max: MAX_VIDEO_MB }));
         return;
       }
       const seconds = await videoDuration(file);
       if (seconds !== null && seconds > MAX_VIDEO_SECONDS + 0.5) {
-        setError(`That video is ${clock(seconds)} long. Videos can be at most ${MAX_VIDEO_SECONDS} seconds: trim it or record a shorter clip.`);
+        setError(t("report.videoTooLong", { len: clockT(t, seconds), max: MAX_VIDEO_SECONDS }));
         return;
       }
       setMedia({ file, kind, url: URL.createObjectURL(file), seconds });
@@ -181,7 +177,7 @@ export default function ReportFlow() {
         loc
           ? { lat: loc.lat, lng: loc.lng, source: loc.source, accuracy: loc.accuracy, capturedAt }
           : { capturedAt },
-        await freshToken(),
+        await freshToken(t),
         setProgress,
       );
       setAccepted(resp);
@@ -199,13 +195,13 @@ export default function ReportFlow() {
     while (Date.now() - started < POLL_LIMIT_MS) {
       await new Promise((r) => setTimeout(r, POLL_MS));
       try {
-        const r = await getReport(id, await freshToken());
+        const r = await getReport(id, await freshToken(t));
         if (r.status !== "processing") return r;
       } catch (e) {
         if (e instanceof ApiError && e.status !== 0 && e.status < 500) throw e; // real error, not a blip
       }
     }
-    throw new Error("This is taking longer than expected. Your report was saved; check My reports later.");
+    throw new Error(t("report.slow"));
   }
 
   function reset() {
@@ -223,17 +219,17 @@ export default function ReportFlow() {
   if (configError) {
     return <Notice tone="error">{configError}</Notice>;
   }
-  if (loading) return <p className="text-sm text-muted">Loading…</p>;
+  if (loading) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   if (!session) {
     return (
       <div className="space-y-4 rounded-xl border border-line bg-surface p-6">
-        <h2 className="text-lg font-medium">Sign in to report a pothole</h2>
-        <p className="text-sm text-muted">It takes one email. Your reports are linked to your account so you can follow them.</p>
+        <h2 className="text-lg font-medium">{t("report.signInTitle")}</h2>
+        <p className="text-sm text-muted">{t("report.signInText")}</p>
         <Link
           href="/signin?next=/report/new"
           className="inline-block rounded-lg bg-accent px-4 py-2.5 font-medium text-white hover:bg-accent-hover"
         >
-          Sign in
+          {t("nav.signIn")}
         </Link>
       </div>
     );
@@ -261,22 +257,18 @@ export default function ReportFlow() {
       <div className="space-y-4">
         {inputs}
         {limitReached ? (
-          <Notice tone="warn">
-            You&apos;ve sent {quota.used} reports today, the daily limit. You can send more after midnight (Bangladesh time).
-            Thank you for helping!
-          </Notice>
+          <Notice tone="warn">{t("report.limitReached", { n: quota.used })}</Notice>
         ) : (
           <div className="grid gap-3 sm:grid-cols-3">
-            <BigButton onClick={() => openCamera(photoCamera.current)} title="Take photo" text="Opens your camera. Uses your current location." primary />
-            <BigButton onClick={() => openCamera(videoCamera.current)} title="Record video" text={`Walk past the pothole, up to ${MAX_VIDEO_SECONDS} s. We pick the best frame.`} />
-            <BigButton onClick={uploadFile} title="Upload" text="A photo or video you already took. Uses its GPS if it has one." />
+            <BigButton onClick={() => openCamera(photoCamera.current)} title={t("report.takePhoto")} text={t("report.takePhotoText")} primary />
+            <BigButton onClick={() => openCamera(videoCamera.current)} title={t("report.recordVideo")} text={t("report.recordVideoText", { s: MAX_VIDEO_SECONDS })} />
+            <BigButton onClick={uploadFile} title={t("report.upload")} text={t("report.uploadText")} />
           </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
         <p className="text-xs text-faint">
-          Stand close enough that the pothole fills part of the frame. Videos: up to {MAX_VIDEO_SECONDS} seconds and {MAX_VIDEO_MB} MB; only the
-          best frame is kept, never the video.
-          {quota && !limitReached && ` You can send ${quota.remaining} more report${quota.remaining === 1 ? "" : "s"} today.`}
+          {t("report.tips", { s: MAX_VIDEO_SECONDS, mb: MAX_VIDEO_MB })}
+          {quota && !limitReached && t("report.left", { n: quota.remaining })}
         </p>
       </div>
     );
@@ -292,46 +284,44 @@ export default function ReportFlow() {
           <video src={media.url} controls muted playsInline className="max-h-80 w-full rounded-lg bg-panel" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={media.url} alt="Your photo" className="max-h-80 w-full rounded-lg bg-panel object-contain" />
+          <img src={media.url} alt={t("report.yourPhoto")} className="max-h-80 w-full rounded-lg bg-panel object-contain" />
         )}
         {isVideo && media.seconds !== null && (
-          <p className="-mt-3 text-xs text-faint">{clock(media.seconds)} video · {Math.round(media.file.size / 1024 / 1024)} MB</p>
+          <p className="-mt-3 text-xs text-faint">
+            {t("report.videoInfo", { len: clockT(t, media.seconds), mb: Math.round(media.file.size / 1024 / 1024) })}
+          </p>
         )}
 
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-medium">Where is the pothole?</h2>
+            <h2 className="font-medium">{t("report.where")}</h2>
             {loc && (
               <span className="text-sm text-muted">
-                {SOURCE_LABEL[loc.source]}
-                {loc.accuracy != null && ` · ±${Math.round(loc.accuracy)} m`}
+                {t(`report.src.${loc.source}` as Key)}
+                {loc.accuracy != null && ` · ±${t.num(Math.round(loc.accuracy))} m`}
               </span>
             )}
           </div>
 
-          {locating && <p className="text-sm text-muted">Getting your location…</p>}
+          {locating && <p className="text-sm text-muted">{t("report.locating")}</p>}
           {locError && <Notice tone="warn">{locError}</Notice>}
           {!loc && !locating && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted">
-                {isVideo ? "If the video has GPS we'll use it. Otherwise:" : "This photo has no location."}
+                {isVideo ? t("report.noLocVideo") : t("report.noLocPhoto")}
               </span>
               <button onClick={() => locateDevice()} className="rounded-md border border-line px-3 py-1.5 hover:bg-panel">
-                Use my current location
+                {t("report.useMyLocation")}
               </button>
-              <span className="text-faint">or tap the map where the pothole is.</span>
+              <span className="text-faint">{t("report.orTap")}</span>
             </div>
           )}
-          {isVideo && loc && <p className="text-xs text-faint">GPS stored in the video, if any, is used instead.</p>}
+          {isVideo && loc && <p className="text-xs text-faint">{t("report.videoGpsWins")}</p>}
           {weak && (
-            <Notice tone="warn">
-              Your location may be off by about {Math.round(loc!.accuracy!)} m. Drag the pin onto the pothole if it&apos;s in the wrong place.
-            </Notice>
+            <Notice tone="warn">{t("report.weak", { m: Math.round(loc!.accuracy!) })}</Notice>
           )}
           {outside && (
-            <Notice tone="error">
-              This spot is outside Bangladesh. RoadVision only covers roads in Bangladesh: move the pin if it&apos;s in the wrong place.
-            </Notice>
+            <Notice tone="error">{t("report.outside")}</Notice>
           )}
 
           <LocationPicker
@@ -339,7 +329,7 @@ export default function ReportFlow() {
             accuracy={loc?.accuracy ?? null}
             onChange={(lat, lng) => updateLoc({ lat, lng, source: "manual", accuracy: null })}
           />
-          <p className="text-xs text-faint">Tap the map or drag the pin to correct the spot.</p>
+          <p className="text-xs text-faint">{t("report.tapHint")}</p>
         </section>
 
         {error && <Notice tone="error">{error}</Notice>}
@@ -350,10 +340,10 @@ export default function ReportFlow() {
             disabled={(!loc && !isVideo) || locating || outside}
             className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover disabled:opacity-40"
           >
-            {error ? "Try again" : "Send report"}
+            {error ? t("common.tryAgain") : t("report.send")}
           </button>
           <button onClick={reset} className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
-            Choose another {isVideo ? "video" : "photo"}
+            {isVideo ? t("report.anotherVideo") : t("report.anotherPhoto")}
           </button>
         </div>
       </div>
@@ -365,7 +355,9 @@ export default function ReportFlow() {
     return (
       <div className="space-y-4 rounded-xl border border-line bg-surface p-6">
         <h2 className="text-lg font-medium">
-          {step === "uploading" ? `Uploading your ${isVideo ? "video" : "photo"}…` : `Checking your ${isVideo ? "video" : "photo"}…`}
+          {step === "uploading"
+            ? t(isVideo ? "report.uploadingVideo" : "report.uploadingPhoto")
+            : t(isVideo ? "report.checkingVideo" : "report.checkingPhoto")}
         </h2>
         <div className="h-2 overflow-hidden rounded-full bg-panel">
           <div
@@ -375,14 +367,12 @@ export default function ReportFlow() {
         </div>
         <p className="text-sm text-muted">
           {step === "uploading"
-            ? `${Math.round(progress * 100)}%${isVideo ? " · keep this page open" : ""}`
-            : isVideo
-              ? "Looking for potholes in up to 30 frames, then running every processing step on the best one. This can take up to a minute."
-              : "Running the image processing steps and pothole detection. This usually takes a few seconds."}
+            ? `${t.num(Math.round(progress * 100))}%${isVideo ? t("report.keepOpen") : ""}`
+            : t(isVideo ? "report.workingVideo" : "report.workingPhoto")}
         </p>
         {accepted?.authority && (
           <p className="text-sm text-muted">
-            Location is in <span className="text-foreground">{accepted.authority.name}</span>.
+            {t("report.locationIn", { name: t.lang === "bn" && accepted.authority.name_bn ? accepted.authority.name_bn : accepted.authority.name })}
           </p>
         )}
       </div>
@@ -397,9 +387,10 @@ export default function ReportFlow() {
 }
 
 function Result({ report, onAnother }: { report: Report; onAnother: () => void }) {
+  const t = useT();
   const again = (
     <button onClick={onAnother} className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover">
-      Report another pothole
+      {t("report.another")}
     </button>
   );
   const isVideo = report.media_type === "video";
@@ -407,10 +398,7 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
   if (report.status === "no_pothole") {
     return (
       <div className="space-y-4">
-        <Notice tone="warn">
-          No pothole was found in this {isVideo ? "video" : "photo"}, so nothing was reported. Try again from closer, with the
-          pothole in the middle of the frame and in daylight.
-        </Notice>
+        <Notice tone="warn">{t(isVideo ? "report.noPotholeVideo" : "report.noPotholePhoto")}</Notice>
         {again}
       </div>
     );
@@ -418,7 +406,7 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
   if (report.status !== "done") {
     return (
       <div className="space-y-4">
-        <Notice tone="error">{report.error ?? "Processing failed. Please try again."}</Notice>
+        <Notice tone="error">{report.error ?? t("report.failed")}</Notice>
         {again}
       </div>
     );
@@ -429,40 +417,40 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Thank you. Your report was recorded.</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{t("report.thanks")}</h2>
         <p className="text-sm text-muted">
-          {n} pothole{n === 1 ? "" : "s"} found
-          {isVideo && report.video_frame_s != null && ` at ${clock(report.video_frame_s)} in your video`}
-          {report.max_confidence != null && ` · best match ${Math.round(report.max_confidence * 100)}%`}
-          {report.pothole_id != null && ` · pothole #${report.pothole_id}`}
+          {t("report.found", { n })}
+          {isVideo && report.video_frame_s != null && t("report.atInVideo", { t: clockT(t, report.video_frame_s) })}
+          {report.max_confidence != null && t("report.bestMatch", { p: Math.round(report.max_confidence * 100) })}
+          {report.pothole_id != null && t("report.potholeRef", { id: report.pothole_id })}
         </p>
       </div>
       {detected && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={detected} alt="Detected potholes" className="w-full rounded-lg bg-panel" />
+        <img src={detected} alt={t("ph.detectedAlt")} className="w-full rounded-lg bg-panel" />
       )}
       {report.authority_name && (
         <div className="rounded-xl border border-line bg-surface p-4 text-sm">
-          <div className="text-faint">Responsible authority</div>
+          <div className="text-faint">{t("common.responsibleAuthority")}</div>
           <div className="mt-0.5 font-medium">{report.authority_name}</div>
           {report.authority_name_bn && <div className="text-muted">{report.authority_name_bn}</div>}
         </div>
       )}
       <div className="flex flex-wrap gap-3">
         <Link href={`/report/${report.id}`} className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover">
-          See every processing step
+          {t("report.seeSteps")}
         </Link>
         {report.pothole_id != null && (
           <Link href={`/pothole/${report.pothole_id}`} className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
-            See this pothole
+            {t("report.seePothole")}
           </Link>
         )}
         <Link href="/" className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
-          Open the map
+          {t("common.openMap")}
         </Link>
       </div>
       <button onClick={onAnother} className="text-sm text-muted underline-offset-4 hover:underline">
-        Report another pothole
+        {t("report.another")}
       </button>
     </div>
   );

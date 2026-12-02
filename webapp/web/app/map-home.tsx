@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  AREA_KIND_LABEL,
   areaBoundary,
   potholesInArea,
   searchAreas,
@@ -13,6 +12,7 @@ import {
   type AreaHit,
   type AreaOutline,
 } from "@/lib/data";
+import { useT, type Key } from "@/lib/i18n";
 
 const PotholesMap = dynamic(() => import("./potholes-map"), {
   ssr: false,
@@ -22,6 +22,7 @@ const PotholesMap = dynamic(() => import("./potholes-map"), {
 type Selected = { hit: AreaHit; outline: AreaOutline | null; count: number | null };
 
 export default function MapHome() {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<AreaHit[]>([]);
   const [open, setOpen] = useState(false);
@@ -92,14 +93,14 @@ export default function MapHome() {
                 if (e.key === "Enter" && hits[0]) choose(hits[0]);
                 if (e.key === "Escape") setOpen(false);
               }}
-              placeholder="Search an area: Dhaka South, Savar, Sylhet…"
-              aria-label="Search an area"
+              placeholder={t("home.search")}
+              aria-label={t("home.searchLabel")}
               className="w-full rounded-lg border border-line bg-panel px-3 py-2.5 pr-9 text-sm outline-none focus:border-accent"
             />
             {query && (
               <button
                 onClick={clear}
-                aria-label="Clear search"
+                aria-label={t("home.clear")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 text-muted hover:text-foreground"
               >
                 ×
@@ -109,7 +110,7 @@ export default function MapHome() {
             {open && query.trim().length >= 2 && !selected && (
               <ul className="absolute inset-x-0 top-full mt-1 max-h-72 overflow-auto rounded-lg border border-line bg-surface py-1 shadow-xl">
                 {hits.length === 0 && (
-                  <li className="px-3 py-2 text-sm text-muted">{searching ? "Searching…" : "No matching area."}</li>
+                  <li className="px-3 py-2 text-sm text-muted">{searching ? t("home.searching") : t("home.noArea")}</li>
                 )}
                 {hits.map((h) => (
                   <li key={`${h.area_type}-${h.id}`}>
@@ -122,7 +123,7 @@ export default function MapHome() {
                         {h.name_bn && <span className="ml-1.5 text-muted">{h.name_bn}</span>}
                       </span>
                       <span className="shrink-0 text-xs text-faint">
-                        {AREA_KIND_LABEL[h.subtype] ?? h.subtype}
+                        {t(`kind.${h.subtype}` as Key) ?? h.subtype}
                         {h.parent_name && ` · ${h.parent_name}`}
                       </span>
                     </button>
@@ -139,39 +140,35 @@ export default function MapHome() {
                 {selected.hit.name_bn && <span className="ml-1.5 font-normal text-muted">{selected.hit.name_bn}</span>}
               </div>
               <div className="text-muted">
-                {selected.count === null
-                  ? "Counting potholes…"
-                  : `${selected.count} pothole${selected.count === 1 ? "" : "s"} reported in this area`}
+                {selected.count === null ? t("home.counting") : t("home.inArea", { n: selected.count })}
               </div>
               {selected.hit.area_type === "authority" && (
                 <Link href={`/authority/${selected.hit.id}`} className="inline-block text-xs text-accent hover:underline">
-                  Authority page →
+                  {t("home.authorityPage")}
                 </Link>
               )}
               {selected.hit.subtype === "city_corporation" && (
-                <div className="text-xs text-faint">City corporation boundary is approximate.</div>
+                <div className="text-xs text-faint">{t("home.ccApprox")}</div>
               )}
             </div>
           )}
           {!selected && inView && !inView.error && (
             <div className="mt-2 text-xs text-faint">
               {inView.count === 0
-                ? "No potholes reported in this view yet."
-                : `${inView.capped ? "Showing the latest " : ""}${inView.count} pothole${inView.count === 1 ? "" : "s"} in view`}
+                ? t("home.noneInView")
+                : inView.capped
+                  ? t("home.latestInView", { n: inView.count })
+                  : t("home.inView", { n: inView.count })}
             </div>
           )}
           {(error || inView?.error) && <div className="mt-2 text-xs text-red-400">{error ?? inView?.error}</div>}
+          <Legend className="mt-2 flex flex-wrap gap-x-3 gap-y-1 sm:hidden" />
         </div>
       </div>
 
       {/* Legend */}
-      <div className="absolute bottom-6 left-3 z-[1000] rounded-lg border border-line bg-surface/95 px-3 py-2 text-xs shadow-lg backdrop-blur">
-        {Object.values(STATUS_STYLE).map((s) => (
-          <div key={s.label} className="flex items-center gap-2 py-0.5">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />
-            <span className="text-muted">{s.label}</span>
-          </div>
-        ))}
+      <div className="absolute bottom-6 left-3 z-[1000] hidden rounded-lg border border-line bg-surface/95 px-3 py-2 shadow-lg backdrop-blur sm:block">
+        <Legend className="space-y-1" />
       </div>
 
       {/* Report button */}
@@ -179,8 +176,22 @@ export default function MapHome() {
         href="/report/new"
         className="absolute bottom-6 left-1/2 z-[1000] -translate-x-1/2 rounded-full bg-accent px-5 py-3 font-medium text-white shadow-xl hover:bg-accent-hover"
       >
-        Report a pothole
+        {t("common.reportPothole")}
       </Link>
     </main>
+  );
+}
+
+function Legend({ className }: { className: string }) {
+  const t = useT();
+  return (
+    <div className={`text-xs ${className}`}>
+      {(Object.keys(STATUS_STYLE) as (keyof typeof STATUS_STYLE)[]).map((k) => (
+        <div key={k} className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: STATUS_STYLE[k].color }} />
+          <span className="text-muted">{t(`pstatus.${k}`)}</span>
+        </div>
+      ))}
+    </div>
   );
 }

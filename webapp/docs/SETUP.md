@@ -19,10 +19,11 @@ Website menus change from time to time. If a button has a slightly different nam
 7. [Cloudinary: image storage (Sprint 2)](#7-cloudinary-image-storage-sprint-2)
 8. [Resend: emails to authorities (Sprint 6)](#8-resend-emails-to-authorities-sprint-6)
 9. [Videos, limits and admins (Sprint 7)](#9-videos-limits-and-admins-sprint-7)
-10. [Where every key goes](#10-where-every-key-goes)
-11. [Check that Sprint 0 is done](#11-check-that-sprint-0-is-done)
-12. [Troubleshooting](#12-troubleshooting)
-13. [Keeping secrets safe](#13-keeping-secrets-safe)
+10. [Beta test, Bangla and the installable app (Sprint 8)](#10-beta-test-bangla-and-the-installable-app-sprint-8)
+11. [Where every key goes](#11-where-every-key-goes)
+12. [Check that Sprint 0 is done](#12-check-that-sprint-0-is-done)
+13. [Troubleshooting](#13-troubleshooting)
+14. [Keeping secrets safe](#14-keeping-secrets-safe)
 
 ---
 
@@ -477,7 +478,28 @@ New Cloudinary accounts come with demo images (`samples/`, `media/`). You can de
 
 ---
 
-## 10. Where every key goes
+## 10. Beta test, Bangla and the installable app *(Sprint 8)*
+
+**Running a test with real people:** follow [BETA.md](BETA.md). Most important: Supabase's built-in email only reaches your own team, so turn on Google sign-in (6.4 step 6) or your own email sender before inviting anyone.
+
+**Bangla:** the **বাংলা / English** button in the header switches every screen. The choice is remembered on the device; on a first visit the site follows the phone's language. All text lives in `webapp/web/lib/i18n.ts` (English and Bangla side by side; TypeScript refuses to build if a Bangla line is missing). Messages that come from the API are still English.
+
+**Installable app (PWA):** phones can add the site to the home screen (**Install app** in the footer, or the browser menu). Pieces: `app/manifest.ts`, the icons in `public/icons/` and `app/icon.png` / `app/apple-icon.png`, and `public/sw.js`, which only shows `/offline` when there's no connection (it never caches pages, data or images). Installing needs HTTPS, so test it through the tunnel. After changing `sw.js`, phones pick it up on their next visit.
+
+**Production build without breaking `npm run dev`:** a normal `npm run build` writes into the same `.next` folder as the dev server and breaks it. Build into a separate folder instead:
+
+```powershell
+$env:NEXT_DIST_DIR = ".next-prod"; npm run build
+$env:NEXT_DIST_DIR = ".next-prod"; npm start
+```
+
+**Privacy and deleting data:** `/privacy` explains what is stored and shown (keep it in step with the code). People can delete a report (**Delete this report** on its page) or their whole account and all reports (**My reports → Delete my account**); both also delete the images from Cloudinary.
+
+**Feedback:** the **Feedback** button in the footer works without signing in. Read it with `python webapp/scripts/feedback.py` (BETA.md section 4).
+
+---
+
+## 11. Where every key goes
 
 | Name | Secret? | `webapp/server/.env` | `webapp/web/.env.local` | Sprint |
 |---|---|---|---|---|
@@ -504,6 +526,7 @@ New Cloudinary accounts come with demo images (`samples/`, `media/`). You can de
 | `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_VIDEO_SECONDS`, `DAILY_REPORT_LIMIT` | no | ✓ (defaults 10, 50, 60, 20) | | 7 |
 | `FFMPEG_DIR` | no | ✓ (only if ffmpeg isn't on PATH) | | 7 |
 | `LOG_FORMAT`, `LOG_LEVEL` | no | ✓ (`text` or `json`; `INFO`) | | 7 |
+| `NEXT_DIST_DIR` | no | | set in the terminal, not a file: `.next-prod` for a production build next to `npm run dev` (10) | 8 |
 
 \* The publishable key is designed to be public. Database security rules (RLS, Sprint 1) decide what it can read.
 
@@ -511,7 +534,7 @@ Keep a private copy of every value in a password manager. The services show seve
 
 ---
 
-## 11. Check that Sprint 0 is done
+## 12. Check that Sprint 0 is done
 
 - [ ] `python webapp/run_api.py` starts, and http://localhost:7860/health shows `"model": "ready"`.
 - [ ] `npm run dev` in `webapp/web` starts, and http://localhost:3000 shows the green **Processing server ready** badge.
@@ -520,7 +543,7 @@ Keep a private copy of every value in a password manager. The services show seve
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 | Problem | Likely cause and fix |
 |---|---|
@@ -536,6 +559,9 @@ Keep a private copy of every value in a password manager. The services show seve
 | `/health` shows `"video": "ffmpeg not found"` | Install ffmpeg (section 2) and restart the API, or set `FFMPEG_DIR` (9.1). |
 | A video upload fails at about 10 MB, or after 30 seconds, with "socket hang up" in the `npm run dev` window | `proxyClientMaxBodySize` is missing from `webapp/web/next.config.ts`. It must be above `MAX_VIDEO_MB`. Restart `npm run dev` after changing it. |
 | "You've sent 20 reports today" | The daily limit (9.2). It resets at midnight Bangladesh time; raise `DAILY_REPORT_LIMIT` for testing. |
+| Testers never receive the sign-in email | Supabase's built-in sender only emails your own team. Turn on Google sign-in or your own SMTP (BETA.md 1.1). |
+| **Install app** doesn't appear | Installing needs HTTPS: open the site through the tunnel, not `http://<PC-IP>:3000`. On iPhone use Safari → Share → Add to Home Screen. |
+| `npm run dev` breaks after a build (`Jest worker encountered … child process exceptions`) | The build overwrote the dev server's `.next` folder. Stop `npm run dev`, delete `webapp/web/.next`, start it again. Next time build with `NEXT_DIST_DIR=.next-prod` (10). |
 | "Too many emails were sent recently" | Supabase's built-in email sender allows only a few emails per hour. Wait, or set up SMTP (6.4). |
 | Location is blocked on the phone | The page isn't on HTTPS. Open it through the tunnel address (section 5), not `http://<PC-IP>:3000`. |
 | `npm run dev` shows `EPERM: operation not permitted, rename ... .next\dev\...` | Windows briefly locked a file (often antivirus scanning). Next.js retries and the page loads after a refresh. If it keeps happening, exclude `webapp/web/.next` from real-time scanning. |
@@ -550,7 +576,7 @@ Keep a private copy of every value in a password manager. The services show seve
 
 ---
 
-## 13. Keeping secrets safe
+## 14. Keeping secrets safe
 
 - Real keys only go in `webapp/server/.env` and `webapp/web/.env.local`. Both are ignored by git; only the `.env.example` templates are committed.
 - Before every commit, check `git status` for any `.env` file.

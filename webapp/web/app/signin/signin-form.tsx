@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { useT } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 
@@ -14,6 +15,7 @@ function safeNext(value: string | null): string {
 }
 
 export default function SignInForm() {
+  const t = useT();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const router = useRouter();
@@ -42,7 +44,7 @@ export default function SignInForm() {
     if (error) {
       setError(
         error.status === 429
-          ? "Too many emails were sent recently. Wait a few minutes and try again."
+          ? t("signin.tooMany")
           : error.message,
       );
     } else {
@@ -56,7 +58,7 @@ export default function SignInForm() {
     setError(null);
     const { error } = await supabase().auth.verifyOtp({ email: sentTo!, token: code.trim(), type: "email" });
     setBusy(false);
-    if (error) setError("That code didn't work. Check it, or request a new email.");
+    if (error) setError(t("signin.badCode"));
   }
 
   async function google() {
@@ -72,27 +74,24 @@ export default function SignInForm() {
     return <p className="rounded-lg border border-red-900 bg-red-950/40 p-4 text-sm text-red-300">{configError}</p>;
   }
   if (loading || session) {
-    return <p className="text-center text-sm text-muted">Signing you in…</p>;
+    return <p className="text-center text-sm text-muted">{t("signin.signingIn")}</p>;
   }
 
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-        <p className="text-sm text-muted">Signing in lets you report potholes and follow your reports. Browsing needs no account.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("signin.title")}</h1>
+        <p className="text-sm text-muted">{t("signin.intro")}</p>
       </div>
 
       {sentTo ? (
         <div className="space-y-4">
-          <p className="rounded-lg border border-line bg-surface p-4 text-sm">
-            We sent a sign-in link to <span className="font-medium">{sentTo}</span>. Open it on this device. If the
-            email also shows a code, you can enter it here instead.
-          </p>
+          <p className="rounded-lg border border-line bg-surface p-4 text-sm">{t("signin.sent", { email: sentTo })}</p>
           <form onSubmit={verifyCode} className="flex gap-2">
             <input
               inputMode="numeric"
               autoComplete="one-time-code"
-              placeholder="6-digit code"
+              placeholder={t("signin.code")}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 py-2.5 tracking-widest outline-none focus:border-accent"
@@ -101,17 +100,18 @@ export default function SignInForm() {
               disabled={busy || code.trim().length < 6}
               className="rounded-lg bg-accent px-4 font-medium text-white hover:bg-accent-hover disabled:opacity-40"
             >
-              Verify
+              {t("signin.verify")}
             </button>
           </form>
           <button onClick={() => setSentTo(null)} className="text-sm text-muted underline-offset-4 hover:underline">
-            Use a different email
+            {t("signin.otherEmail")}
           </button>
+          <p className="text-xs text-faint">{t("signin.noEmail")}</p>
         </div>
       ) : (
         <form onSubmit={sendLink} className="space-y-3">
           <label className="block space-y-1.5">
-            <span className="text-sm text-muted">Email</span>
+            <span className="text-sm text-muted">{t("signin.email")}</span>
             <input
               type="email"
               required
@@ -126,7 +126,7 @@ export default function SignInForm() {
             disabled={busy}
             className="w-full rounded-lg bg-accent py-2.5 font-medium text-white hover:bg-accent-hover disabled:opacity-40"
           >
-            {busy ? "Sending…" : "Email me a sign-in link"}
+            {busy ? t("signin.sending") : t("signin.send")}
           </button>
         </form>
       )}
@@ -136,7 +136,7 @@ export default function SignInForm() {
           onClick={google}
           className="w-full rounded-lg border border-line bg-surface py-2.5 font-medium hover:bg-panel"
         >
-          Continue with Google
+          {t("signin.google")}
         </button>
       )}
 

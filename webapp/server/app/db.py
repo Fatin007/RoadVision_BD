@@ -243,3 +243,43 @@ def reject_report(report_id: str, admin_id: str | None, reason: str | None) -> d
         if row["pothole_id"] is not None:
             conn.execute("select recount_pothole(%s)", (row["pothole_id"],))
         return {"already": False, "pothole_id": row["pothole_id"]}
+
+
+# --- People deleting their own data -------------------------------------------------------
+
+def delete_own_report(report_id: str, user_id: str) -> dict | None:
+    """Delete one of the user's reports for good (its pothole is recounted). Returns None
+    if the report doesn't exist or isn't theirs. The caller deletes the images afterwards."""
+    with transaction() as conn:
+        row = conn.execute("select user_id::text, pothole_id from reports where id = %s for update",
+                           (report_id,)).fetchone()
+        if row is None or row["user_id"] != user_id:
+            return None
+        conn.execute("delete from reports where id = %s", (report_id,))   # stages go with it (cascade)
+        if row["pothole_id"] is not None:
+            conn.execute("select recount_pothole(%s)", (row["pothole_id"],))
+        return {"pothole_id": row["pothole_id"]}
+
+
+def own_report_ids(user_id: str) -> list[str]:
+    with transaction() as conn:
+        return [r["id"] for r in conn.execute("select id::text from reports where user_id = %s", (user_id,))]
+
+
+# --- Feedback ----------------------------------------------------------------------------------
+
+def feedback_counts(user_id: str | None) -> tuple[int, int]:
+    """(feedback from this user in the last 24 h, all feedback in the last 24 h)."""
+    with transaction() as conn:
+        row = conn.execute(
+            """select count(*) filter (where user_id = %s) as mine, count(*) as total
+               from feedback where created_at > now() - interval '1 day'""", (user_id,)).fetchone()
+        return row["mine"], row["total"]
+
+
+def add_feedback(*, user_id: str | None, message: str, page: str | None, lang: str | None,
+                 user_agent: str | None) -> int:
+    with transaction() as conn:
+        return conn.execute(
+            "insert into feedback (user_id, message, page, lang, user_agent) values (%s, %s, %s, %s, %s) returning id",
+            (user_id, message, page, lang, user_agent)).fetchone()["id"]

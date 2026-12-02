@@ -6,10 +6,12 @@ import L from "leaflet";
 import { Circle, CircleMarker, MapContainer, Marker, TileLayer, Tooltip } from "react-leaflet";
 
 import { RADIUS_M, STATUS_STYLE, type NearbyReport, type PotholeDetail } from "@/lib/data";
+import { dateT, useT } from "@/lib/i18n";
 
 type Props = { pothole: PotholeDetail; reports: NearbyReport[] };
 
 export default function RadiusMap({ pothole, reports }: Props) {
+  const t = useT();
   const color = STATUS_STYLE[pothole.status].color;
   const centre = L.divIcon({
     className: "",
@@ -30,7 +32,7 @@ export default function RadiusMap({ pothole, reports }: Props) {
         radius={RADIUS_M}
         pathOptions={{ color: "#3b82f6", weight: 2, fillOpacity: 0.12, dashArray: "4 4" }}
       >
-        <Tooltip direction="top">20 ft around the pothole</Tooltip>
+        <Tooltip direction="top">{t("map.radius")}</Tooltip>
       </Circle>
       {reports.map((r) => (
         <CircleMarker
@@ -39,7 +41,7 @@ export default function RadiusMap({ pothole, reports }: Props) {
           radius={4}
           pathOptions={{ color: "#e8eaef", weight: 1, fillColor: "#e8eaef", fillOpacity: 0.9 }}
         >
-          <Tooltip>{new Date(r.created_at).toLocaleDateString()}</Tooltip>
+          <Tooltip>{dateT(t, r.created_at, { dateStyle: "medium" })}</Tooltip>
         </CircleMarker>
       ))}
       <Marker position={[pothole.lat, pothole.lng]} icon={centre} />

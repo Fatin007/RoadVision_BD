@@ -7,15 +7,14 @@ import { useEffect, useState } from "react";
 
 import {
   areaBoundary,
-  AUTHORITY_KIND_LABEL,
   authoritySummary,
   potholesInArea,
   STATUS_STYLE,
-  timeAgo,
   type AreaOutline,
   type AuthoritySummary,
   type PotholePin,
 } from "@/lib/data";
+import { dateT, timeAgoT, useT, type Key } from "@/lib/i18n";
 
 const AuthorityMap = dynamic(() => import("./authority-map"), {
   ssr: false,
@@ -29,6 +28,7 @@ type Load =
   | { kind: "ready"; a: AuthoritySummary; outline: AreaOutline | null; pins: PotholePin[] };
 
 export default function AuthorityView() {
+  const t = useT();
   const { id } = useParams<{ id: string }>();
   const n = Number(id);
   const valid = Number.isInteger(n) && n > 0;
@@ -55,13 +55,13 @@ export default function AuthorityView() {
   if (!valid || load.kind === "missing") {
     return (
       <div className="space-y-3">
-        <h1 className="text-xl font-semibold">Authority not found</h1>
-        <Link href="/" className="text-sm text-accent hover:underline">← Back to the map</Link>
+        <h1 className="text-xl font-semibold">{t("auth.notFound")}</h1>
+        <Link href="/" className="text-sm text-accent hover:underline">{t("common.backToMap")}</Link>
       </div>
     );
   }
   if (load.kind === "error") return <p className="text-sm text-red-400">{load.message}</p>;
-  if (load.kind !== "ready") return <p className="text-sm text-muted">Loading…</p>;
+  if (load.kind !== "ready") return <p className="text-sm text-muted">{t("common.loading")}</p>;
 
   const { a, outline, pins } = load;
   const counts: [keyof typeof STATUS_STYLE, number][] = [
@@ -74,18 +74,18 @@ export default function AuthorityView() {
 
   return (
     <div className="space-y-6">
-      <Link href="/" className="text-sm text-muted hover:text-foreground">← Map</Link>
+      <Link href="/" className="text-sm text-muted hover:text-foreground">{t("common.map")}</Link>
 
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{a.name}</h1>
         {a.name_bn && <div className="text-lg text-muted">{a.name_bn}</div>}
         <p className="text-sm text-faint">
-          {AUTHORITY_KIND_LABEL[a.kind] ?? a.kind}
-          {a.district_name && ` · ${a.district_name} district`}
+          {t(`kind.${a.kind}` as Key)}
+          {a.district_name && ` · ${t("auth.districtSuffix", { name: a.district_name })}`}
           {a.website && (
             <>
               {" · "}
-              <a href={a.website} target="_blank" rel="noreferrer" className="text-accent hover:underline">website</a>
+              <a href={a.website} target="_blank" rel="noreferrer" className="text-accent hover:underline">{t("auth.website")}</a>
             </>
           )}
         </p>
@@ -94,45 +94,43 @@ export default function AuthorityView() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {counts.map(([status, count]) => (
           <div key={status} className="rounded-xl border border-line bg-surface p-4">
-            <div className="text-2xl font-semibold" style={{ color: STATUS_STYLE[status].color }}>{count}</div>
-            <div className="text-xs text-muted">{STATUS_STYLE[status].label}</div>
+            <div className="text-2xl font-semibold" style={{ color: STATUS_STYLE[status].color }}>{t.num(count)}</div>
+            <div className="text-xs text-muted">{t(`pstatus.${status}`)}</div>
           </div>
         ))}
       </div>
 
       <div className="rounded-xl border border-line bg-surface p-4 text-sm">
         {a.last_notified_at ? (
-          <>Last summary emailed to this authority {timeAgo(a.last_notified_at)} ({new Date(a.last_notified_at).toLocaleDateString()}).</>
+          <>{t("auth.lastSummary", { ago: timeAgoT(t, a.last_notified_at), date: dateT(t, a.last_notified_at, { dateStyle: "medium" }) })}</>
         ) : a.notifications_enabled ? (
-          <>No summary has been emailed yet. New potholes are included in the next daily summary.</>
+          <>{t("auth.noSummaryYet")}</>
         ) : (
-          <span className="text-muted">
-            Email summaries to this authority aren&apos;t switched on yet: its contact details still have to be checked.
-          </span>
+          <span className="text-muted">{t("auth.notOn")}</span>
         )}
-        <div className="mt-1 text-xs text-faint">{a.report_count} report{a.report_count === 1 ? "" : "s"} in total.</div>
+        <div className="mt-1 text-xs text-faint">{t("auth.total", { n: a.report_count })}</div>
       </div>
 
       {outline && <AuthorityMap outline={outline} pins={pins} />}
       {a.boundary_quality === "approximate" && (
-        <p className="text-xs text-faint">The boundary is approximate: it is built from the BBS thanas / upazilas that make up this area.</p>
+        <p className="text-xs text-faint">{t("auth.approx")}</p>
       )}
 
       <section className="space-y-2">
-        <h2 className="font-medium">Most recent potholes</h2>
+        <h2 className="font-medium">{t("auth.recent")}</h2>
         {recent.length === 0 ? (
-          <p className="text-sm text-muted">No potholes reported here yet.</p>
+          <p className="text-sm text-muted">{t("auth.none")}</p>
         ) : (
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
             {recent.map((p) => (
               <li key={p.id}>
                 <Link href={`/pothole/${p.id}`} className="flex items-center justify-between gap-3 p-3 text-sm hover:bg-panel">
                   <span>
-                    Pothole #{p.id}
-                    <span className="ml-2 text-xs" style={{ color: STATUS_STYLE[p.status].color }}>{STATUS_STYLE[p.status].label}</span>
+                    {t("common.potholeN", { id: p.id })}
+                    <span className="ml-2 text-xs" style={{ color: STATUS_STYLE[p.status].color }}>{t(`pstatus.${p.status}`)}</span>
                   </span>
                   <span className="text-xs text-faint">
-                    {p.report_count} report{p.report_count === 1 ? "" : "s"} · {timeAgo(p.last_reported_at)}
+                    {t("common.reports", { n: p.report_count })} · {timeAgoT(t, p.last_reported_at)}
                   </span>
                 </Link>
               </li>

@@ -16,7 +16,7 @@
   --color-faint: #565e6c;
   --color-accent: #3b82f6;
   --color-accent-hover: #2f6fdb;
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-geist-sans), var(--font-bengali);
   --font-mono: var(--font-geist-mono);
 }
 

@@ -3,6 +3,7 @@ import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 
 import ReportView from "./report-view";
+import { Tr } from "@/lib/i18n";
 
 /** Title and preview image (the detected stage) for links shared on social media and chat apps.
  *  Only finished reports are public, so other reports just get the generic title. */
@@ -57,7 +58,7 @@ export default function ReportPage() {
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
       {/* The report id comes from the URL, so this part renders in the browser. */}
-      <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+      <Suspense fallback={<p className="text-sm text-muted"><Tr k="common.loading" /></p>}>
         <ReportView />
       </Suspense>
     </main>

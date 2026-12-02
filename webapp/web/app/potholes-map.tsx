@@ -8,7 +8,8 @@ import "leaflet.markercluster"; // adds L.markerClusterGroup
 import { useEffect, useRef } from "react";
 import { MapContainer, TileLayer, useMap } from "react-leaflet";
 
-import { potholesInBbox, STATUS_STYLE, timeAgo, type AreaOutline, type PotholePin } from "@/lib/data";
+import { potholesInBbox, STATUS_STYLE, type AreaOutline, type PotholePin } from "@/lib/data";
+import { timeAgoT, useT, type T } from "@/lib/i18n";
 
 type Props = {
   outline: AreaOutline | null;
@@ -41,20 +42,22 @@ function clusterIcon(cluster: L.MarkerCluster) {
   });
 }
 
-function popupHtml(p: PotholePin) {
+function popupHtml(p: PotholePin, t: T) {
   const s = STATUS_STYLE[p.status];
-  const reports = `${p.report_count} report${p.report_count === 1 ? "" : "s"}`;
-  return `<div style="font:13px system-ui;min-width:170px">
-    <div style="font-weight:600;margin-bottom:2px">Pothole #${p.id}</div>
-    <div style="color:${s.color}">${esc(s.label)}</div>
-    <div style="color:#555;margin:2px 0 6px">${reports} · last ${esc(timeAgo(p.last_reported_at))}</div>
-    <a href="/pothole/${p.id}" style="font-weight:600">See photos →</a>
+  const reports = t("common.reports", { n: p.report_count });
+  const last = t("map.last", { when: timeAgoT(t, p.last_reported_at) });
+  return `<div style="font:13px system-ui, 'Noto Sans Bengali', sans-serif;min-width:170px">
+    <div style="font-weight:600;margin-bottom:2px">${esc(t("common.potholeN", { id: t.num(p.id) }))}</div>
+    <div style="color:${s.color}">${esc(t(`pstatus.${p.status}`))}</div>
+    <div style="color:#555;margin:2px 0 6px">${esc(reports)} · ${esc(last)}</div>
+    <a href="/pothole/${p.id}" style="font-weight:600">${esc(t("map.seePhotos"))}</a>
   </div>`;
 }
 
 /** Loads the potholes in view whenever the map stops moving, and draws them as clustered pins. */
 function PinsLayer({ onLoaded }: Pick<Props, "onLoaded">) {
   const map = useMap();
+  const t = useT();
   const onLoadedRef = useRef(onLoaded);
   useEffect(() => {
     onLoadedRef.current = onLoaded;
@@ -81,7 +84,7 @@ function PinsLayer({ onLoaded }: Pick<Props, "onLoaded">) {
           if (id !== request) return; // a newer request is on its way
           group.clearLayers();
           group.addLayers(
-            pins.map((p) => L.marker([p.lat, p.lng], { icon: pinIcon(p), title: `Pothole #${p.id}` }).bindPopup(popupHtml(p))),
+            pins.map((p) => L.marker([p.lat, p.lng], { icon: pinIcon(p), title: t("common.potholeN", { id: p.id }) }).bindPopup(popupHtml(p, t))),
           );
           onLoadedRef.current({ count: pins.length, capped: pins.length >= MAX_PINS, error: null });
         } catch (e) {
@@ -97,7 +100,7 @@ function PinsLayer({ onLoaded }: Pick<Props, "onLoaded">) {
       map.off("moveend", load);
       map.removeLayer(group);
     };
-  }, [map]);
+  }, [map, t]); // rebuilt when the language changes
 
   return null;
 }

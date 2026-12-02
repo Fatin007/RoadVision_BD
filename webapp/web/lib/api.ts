@@ -147,3 +147,26 @@ export const rejectReport = (id: string, reason: string, token: string) =>
     method: "POST",
     body: JSON.stringify({ reason: reason.trim() || null }),
   });
+
+/** Delete one of your own reports, with its images. */
+export const deleteMyReport = (id: string, token: string) =>
+  apiJson<{ id: string; deleted: true }>(`/reports/${id}`, token, { method: "DELETE" });
+
+/** Delete your account and everything you reported. */
+export const deleteMyAccount = (token: string) =>
+  apiJson<{ deleted: true; reports_deleted: number }>("/me", token, { method: "DELETE" });
+
+/** Feedback from a tester; works without signing in. */
+export async function sendFeedback(message: string, page: string, lang: string, token?: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ message, page, lang }),
+    });
+  } catch {
+    throw new ApiError(errorMessage(0, null), 0);
+  }
+  if (!res.ok) throw new ApiError(errorMessage(res.status, await res.json().catch(() => null)), res.status);
+}
