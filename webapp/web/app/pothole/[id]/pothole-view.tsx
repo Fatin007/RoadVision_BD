@@ -162,12 +162,15 @@ function ReportCard({ report: r }: { report: NearbyReport }) {
   const thumb = id ? thumbnail(id) : null;
   const when = new Date(r.captured_at ?? r.created_at);
   return (
-    <Link href={`/report/${r.id}`} className="block overflow-hidden rounded-xl border border-line bg-surface hover:border-accent">
+    <Link href={`/report/${r.id}`} className="relative block overflow-hidden rounded-xl border border-line bg-surface hover:border-accent">
       {thumb ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={thumb} alt="Detected pothole" loading="lazy" className="aspect-[4/3] w-full bg-panel object-cover" />
       ) : (
         <div className="flex aspect-[4/3] items-center justify-center bg-panel text-xs text-faint">No image</div>
+      )}
+      {r.media_type === "video" && (
+        <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-xs">From a video</span>
       )}
       <div className="space-y-0.5 p-3 text-sm">
         <div className="flex justify-between gap-2">

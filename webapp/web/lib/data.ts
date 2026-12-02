@@ -153,6 +153,8 @@ export type ReportDetail = {
   authority_name_bn: string | null;
   authority_kind: string | null;
   stages: Partial<Record<import("./api").StageName, { public_id: string; width: number; height: number }>>;
+  video_duration_s: number | null;
+  video_frame_s: number | null;
 };
 
 export type MyReport = {
@@ -181,6 +183,24 @@ export const REPORT_STATUS: Record<ReportDetail["status"], { label: string; tone
   failed: { label: "Failed", tone: "text-red-400" },
   rejected: { label: "Removed", tone: "text-faint" },
 };
+
+/** Is the signed-in user an admin (may reject reports)? False when signed out. */
+export async function isAdmin(): Promise<boolean> {
+  const { data, error } = await supabase().rpc("is_admin");
+  return !error && data === true;
+}
+
+/** Is the point inside Bangladesh? Lets the report form warn before uploading. */
+export async function inBangladesh(lat: number, lng: number): Promise<boolean | null> {
+  const { data, error } = await supabase().rpc("in_bangladesh", { p_lat: lat, p_lng: lng });
+  return error ? null : data === true; // null: couldn't check, let the server decide
+}
+
+/** "0:07" */
+export function clock(seconds: number): string {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
 
 export const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 

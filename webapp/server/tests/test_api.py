@@ -3,7 +3,9 @@ Cloudinary, and the signed-in user faked. Every row created is deleted afterward
 """
 
 import io
+import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,8 @@ from PIL import Image
 
 from webapp.server.app import auth, db, main
 from webapp.server.app.storage import MemoryStorage
+
+from .test_video import make_video, needs_ffmpeg
 
 SAMPLE = Path(__file__).parent / "data" / "pothole.jpg"
 MOTIJHEEL = {"lat": "23.7330", "lng": "90.4172"}   # Dhaka South
@@ -70,6 +74,48 @@ def jpeg(path=SAMPLE, gps=None) -> bytes:
 
 def upload(client, data: bytes, form=None, content_type="image/jpeg"):
     return client.post("/reports", files={"file": ("photo.jpg", data, content_type)}, data=form or {})
+
+
+def upload_video(client, data: bytes, form=None, name="clip.mp4"):
+    return client.post("/reports", files={"file": (name, data, "video/mp4")}, data=form or {})
+
+
+def leftover_uploads() -> list[Path]:
+    """Temporary video folders the API should always have deleted."""
+    return list(Path(tempfile.gettempdir()).glob("rv-upload-*"))
+
+
+def blank_jpeg() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 240), (128, 128, 128)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def real_user(_conn):
+    """A throwaway auth.users row (the daily limit and admins need a real user id)."""
+    uid = str(uuid.uuid4())
+    with db.transaction() as conn:
+        conn.execute("insert into auth.users (id, email, aud, role) values (%s, %s, 'authenticated', 'authenticated')",
+                     (uid, f"test-{uid[:8]}@roadvision.local"))
+    user = auth.User(id=uid, email=None)
+    main.app.dependency_overrides[auth.current_user] = lambda: user
+    main.app.dependency_overrides[auth.optional_user] = lambda: user
+    yield user
+    main.app.dependency_overrides[auth.current_user] = lambda: TEST_USER
+    main.app.dependency_overrides[auth.optional_user] = lambda: TEST_USER
+    with db.transaction() as conn:
+        pothole_ids = [r["pothole_id"] for r in conn.execute(
+            "select pothole_id from reports where user_id = %s and pothole_id is not null", (uid,))]
+        conn.execute("delete from reports where user_id = %s", (uid,))
+        conn.execute("""delete from potholes p where p.id = any(%s)
+                        and not exists (select 1 from reports r where r.pothole_id = p.id)""", (pothole_ids,))
+        conn.execute("delete from auth.users where id = %s", (uid,))   # admins row goes with it (cascade)
+
+
+def make_admin(user):
+    with db.transaction() as conn:
+        conn.execute("insert into admins (user_id) values (%s)", (user.id,))
 
 
 def wait_until_processed(client, report_id, timeout=120):
@@ -166,9 +212,10 @@ def test_non_image_is_rejected(client):
     assert resp.status_code == 415
 
 
-def test_video_is_rejected_for_now(client):
-    resp = upload(client, b"\x00\x00\x00\x18ftypmp42", MOTIJHEEL, content_type="video/mp4")
-    assert resp.status_code == 415 and "Video" in resp.json()["detail"]
+def test_unreadable_video_is_rejected(client):
+    resp = upload_video(client, b"\x00\x00\x00\x18ftypmp42 not really", MOTIJHEEL)
+    assert resp.status_code == 415 and "video" in resp.json()["detail"]
+    assert not leftover_uploads()
 
 
 def test_too_large_upload_is_rejected(client, monkeypatch):
@@ -215,3 +262,152 @@ def test_digest_endpoint_needs_the_secret(client, monkeypatch):
 def test_digest_endpoint_is_off_without_a_secret(client, monkeypatch):
     monkeypatch.setenv("DIGEST_SECRET", "")
     assert client.post("/jobs/digest", headers={"X-Digest-Secret": "anything"}).status_code == 503
+
+
+# --- Video -------------------------------------------------------------------------------------
+
+@needs_ffmpeg
+def test_video_is_processed_using_its_own_gps(client, created, tmp_path):
+    clip = make_video(tmp_path / "v.mp4", seconds=4, location="+23.7330+090.4172/").read_bytes()
+    resp = upload_video(client, clip, {"lat": "23.7925", "lng": "90.4078"})  # GPS in the video wins
+    assert resp.status_code == 202, resp.text
+    body = resp.json()
+    created.append(body["id"])
+    assert body["media_type"] == "video" and body["location"]["source"] == "video_meta"
+    assert body["authority"]["name"] == "Dhaka South City Corporation"
+
+    report = wait_until_processed(client, body["id"])
+    assert report["status"] == "done", report.get("error")
+    assert report["media_type"] == "video"
+    assert report["video_duration_s"] == pytest.approx(4, abs=0.3)
+    assert 0 <= report["video_frame_s"] <= 4
+    assert len(report["stages"]) == 6
+    assert not leftover_uploads()        # the video itself is never kept
+
+
+@needs_ffmpeg
+def test_video_without_gps_uses_the_browser_location(client, created, tmp_path):
+    clip = make_video(tmp_path / "v.mp4", seconds=2).read_bytes()
+    resp = upload_video(client, clip, {**MOTIJHEEL, "location_source": "device", "accuracy_m": "12"})
+    assert resp.status_code == 202, resp.text
+    created.append(resp.json()["id"])
+    assert resp.json()["location"]["source"] == "device"
+    wait_until_processed(client, resp.json()["id"])
+
+    resp = upload_video(client, clip)
+    assert resp.status_code == 422 and "no location" in resp.json()["detail"]
+    assert not leftover_uploads()
+
+
+@needs_ffmpeg
+def test_too_long_video_is_rejected(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(main.settings, "MAX_VIDEO_SECONDS", 2)
+    clip = make_video(tmp_path / "v.mp4", seconds=4, source="grey").read_bytes()
+    resp = upload_video(client, clip, MOTIJHEEL)
+    assert resp.status_code == 422 and "at most 2 seconds" in resp.json()["detail"]
+    assert not leftover_uploads()
+
+
+@needs_ffmpeg
+def test_too_large_video_is_rejected(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(main.settings, "MAX_VIDEO_BYTES", 2000)
+    clip = make_video(tmp_path / "v.mp4", seconds=2).read_bytes()
+    resp = upload_video(client, clip, MOTIJHEEL)
+    assert resp.status_code == 413
+    assert not leftover_uploads()
+
+
+# --- Daily limit -------------------------------------------------------------------------------
+
+def test_daily_limit(client, real_user, monkeypatch):
+    monkeypatch.setattr(main.settings, "DAILY_REPORT_LIMIT", 2)
+    quota = client.get("/me/quota").json()
+    assert quota == {**quota, "limit": 2, "used": 0, "remaining": 2, "is_admin": False}
+
+    for _ in range(2):
+        resp = upload(client, blank_jpeg(), MOTIJHEEL)
+        assert resp.status_code == 202, resp.text
+        wait_until_processed(client, resp.json()["id"])
+
+    resp = upload(client, blank_jpeg(), MOTIJHEEL)
+    assert resp.status_code == 429
+    assert "2 reports today" in resp.json()["detail"] and "midnight" in resp.json()["detail"]
+    assert client.get("/me/quota").json()["remaining"] == 0
+
+
+def test_failed_reports_dont_count_against_the_limit(client, real_user, monkeypatch):
+    monkeypatch.setattr(main.settings, "DAILY_REPORT_LIMIT", 1)
+    with db.transaction() as conn:
+        conn.execute("""insert into reports (user_id, location, location_source, media_type, status)
+                        values (%s, ST_SetSRID(ST_MakePoint(90.4172, 23.733), 4326)::geography,
+                                'device', 'image', 'failed')""", (real_user.id,))
+    assert client.get("/me/quota").json()["used"] == 0
+
+
+# --- Rejecting reports -------------------------------------------------------------------------
+
+def test_only_admins_can_reject(client, real_user, created):
+    resp = upload(client, jpeg(), MOTIJHEEL)
+    created.append(resp.json()["id"])
+    wait_until_processed(client, resp.json()["id"])
+    assert client.post(f"/reports/{resp.json()['id']}/reject", json={}).status_code == 403
+
+
+def test_admin_rejects_a_report(client, real_user):
+    make_admin(real_user)
+    assert client.get("/me/quota").json()["is_admin"] is True
+
+    resp = upload(client, jpeg(), {"lat": "23.7101", "lng": "90.4321"})   # a spot no other test uses
+    rid = resp.json()["id"]
+    report = wait_until_processed(client, rid)
+    assert report["status"] == "done"
+    pothole_id = report["pothole_id"]
+    assert [k for k in main.state.storage.files if rid in k]
+
+    resp = client.post(f"/reports/{rid}/reject", json={"reason": "Test photo"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["pothole_id"] == pothole_id
+
+    assert not [k for k in main.state.storage.files if rid in k]        # images deleted
+    with db.transaction() as conn:
+        row = conn.execute("select status::text, reject_reason, rejected_by::text from reports where id = %s",
+                           (rid,)).fetchone()
+        assert row == {"status": "rejected", "reject_reason": "Test photo", "rejected_by": real_user.id}
+        assert conn.execute("select count(*) as n from report_stages where report_id = %s", (rid,)).fetchone()["n"] == 0
+        # its pothole had no other report, so it disappears from the map
+        assert conn.execute("select report_count from potholes where id = %s", (pothole_id,)).fetchone()["report_count"] == 0
+
+    # rejecting again is harmless; unknown ids are 404
+    assert client.post(f"/reports/{rid}/reject", json={}).status_code == 200
+    assert client.post("/reports/00000000-0000-0000-0000-000000000000/reject", json={}).status_code == 404
+
+
+def test_rejecting_one_of_two_reports_keeps_the_pothole(client, real_user):
+    make_admin(real_user)
+    spot = {"lat": "23.7111", "lng": "90.4333"}
+    ids = []
+    for _ in range(2):
+        resp = upload(client, jpeg(), spot)
+        ids.append(resp.json()["id"])
+        wait_until_processed(client, ids[-1])
+    pothole_id = client.get(f"/reports/{ids[0]}").json()["pothole_id"]
+    assert client.post(f"/reports/{ids[0]}/reject", json={}).status_code == 200
+    with db.transaction() as conn:
+        assert conn.execute("select report_count from potholes where id = %s",
+                            (pothole_id,)).fetchone()["report_count"] == 1
+
+
+def test_report_rejected_while_processing_is_not_finished(client, real_user, monkeypatch):
+    """If an admin rejects a report before the worker finishes, the worker must not revive it."""
+    make_admin(real_user)
+    gate = main.threading.Event()
+    real_run = main.run_pipeline
+    monkeypatch.setattr(main, "run_pipeline", lambda *a, **k: (gate.wait(30), real_run(*a, **k))[1])
+
+    rid = upload(client, jpeg(), {"lat": "23.7121", "lng": "90.4343"}).json()["id"]
+    assert client.post(f"/reports/{rid}/reject", json={}).status_code == 200
+    gate.set()
+    main.state.executor.submit(lambda: None).result(60)   # single worker: this runs after the report
+    with db.transaction() as conn:
+        assert conn.execute("select status::text from reports where id = %s", (rid,)).fetchone()["status"] == "rejected"
+    assert not [k for k in main.state.storage.files if rid in k]

@@ -15,6 +15,10 @@ load_dotenv(SERVER_DIR / ".env", override=False)
 # Upload and processing limits
 MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_MB", "10")) * 1024 * 1024
 MAX_IMAGE_SIDE = int(os.getenv("MAX_IMAGE_SIDE", "1280"))   # longest side processed and stored
+MAX_VIDEO_BYTES = int(os.getenv("MAX_VIDEO_MB", "50")) * 1024 * 1024
+MAX_VIDEO_SECONDS = float(os.getenv("MAX_VIDEO_SECONDS", "60"))
+VIDEO_MAX_FRAMES = 30                                        # frames checked per video (1 per second)
+DAILY_REPORT_LIMIT = int(os.getenv("DAILY_REPORT_LIMIT", "20"))  # per user, resets at midnight in Dhaka
 CLUSTER_RADIUS_M = 6.1                                       # 20 ft
 
 
@@ -74,6 +78,12 @@ def cloudinary_url() -> str:
 
 def cloudinary_folder() -> str:
     return env("CLOUDINARY_FOLDER", "roadvision") or "roadvision"
+
+
+def ffmpeg_bin(tool: str) -> str:
+    """Path to ffmpeg / ffprobe: FFMPEG_DIR if set, else whatever is on PATH."""
+    folder = env("FFMPEG_DIR")
+    return str(Path(folder) / tool) if folder else tool
 
 
 def notify_live() -> bool:

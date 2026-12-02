@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import type { StageName } from "@/lib/api";
+import { rejectReport, type StageName } from "@/lib/api";
 import { imageUrl } from "@/lib/cloudinary";
-import { isUuid, REPORT_STATUS, reportDetail, type ReportDetail } from "@/lib/data";
+import { clock, isAdmin, isUuid, REPORT_STATUS, reportDetail, type ReportDetail } from "@/lib/data";
+import { supabase } from "@/lib/supabase";
 import { STAGES, stageInfo } from "@/lib/stages";
 
 const MAIN = "w_1280,c_limit"; // Cloudinary: never upscale, at most 1280 px wide
@@ -63,10 +64,15 @@ export default function ReportView() {
   if (load.kind === "error") return <p className="text-sm text-red-400">{load.message}</p>;
   if (load.kind === "loading") return <p className="text-sm text-muted">Loading…</p>;
 
-  return <ReportBody report={load.report} />;
+  return (
+    <ReportBody
+      report={load.report}
+      onRejected={() => setLoad({ kind: "ready", report: { ...load.report, status: "rejected", stages: {} } })}
+    />
+  );
 }
 
-function ReportBody({ report: r }: { report: ReportDetail }) {
+function ReportBody({ report: r, onRejected }: { report: ReportDetail; onRejected: () => void }) {
   const status = REPORT_STATUS[r.status];
   const when = new Date(r.captured_at ?? r.created_at);
 
@@ -99,17 +105,98 @@ function ReportBody({ report: r }: { report: ReportDetail }) {
       {r.status === "processing" && <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">Still processing; this page updates by itself.</p>}
       {r.status === "no_pothole" && (
         <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">
-          No pothole was found in this photo, so its images weren&apos;t stored.
+          No pothole was found in this {r.media_type === "video" ? "video" : "photo"}, so its images weren&apos;t stored.
         </p>
       )}
-      {(r.status === "failed" || r.status === "rejected") && (
+      {r.status === "failed" && (
         <p className="rounded-lg border border-red-900 bg-red-950/40 p-4 text-sm text-red-300">{r.error ?? "This report was not processed."}</p>
+      )}
+      {r.status === "rejected" && (
+        <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">
+          A moderator removed this report, and its images were deleted. It no longer appears on the map.
+        </p>
       )}
 
       {r.status === "done" && Object.keys(r.stages).length > 0 && <Pipeline report={r} />}
 
       <Facts report={r} />
+
+      {r.status !== "rejected" && <AdminActions id={r.id} onRejected={onRejected} />}
     </div>
+  );
+}
+
+// --- Admins: reject a report ------------------------------------------------------------------
+
+function AdminActions({ id, onRejected }: { id: string; onRejected: () => void }) {
+  const [admin, setAdmin] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    isAdmin().then((a) => !cancelled && setAdmin(a));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!admin) return null;
+
+  async function reject() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { data } = await supabase().auth.getSession();
+      if (!data.session) throw new Error("Your session ended. Sign in again.");
+      await rejectReport(id, reason, data.session.access_token);
+      onRejected();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-red-900/60 p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-medium">Moderation</h2>
+          <p className="text-xs text-faint">Only admins see this.</p>
+        </div>
+        {!open && (
+          <button onClick={() => setOpen(true)} className="rounded-lg border border-red-900 px-3 py-1.5 text-red-300 hover:bg-red-950/40">
+            Reject report…
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="space-y-2">
+          <p className="text-muted">
+            Rejecting hides this report everywhere and permanently deletes its images. If it is the only report of its
+            pothole, the pothole disappears from the map too. This can&apos;t be undone.
+          </p>
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+            placeholder="Reason (optional): test photo, not a road, duplicate…"
+            className="w-full rounded-lg border border-line bg-panel px-3 py-2 outline-none focus:border-accent"
+          />
+          {error && <p className="text-red-400">{error}</p>}
+          <div className="flex gap-2">
+            <button onClick={reject} disabled={busy} className="rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-600 disabled:opacity-50">
+              {busy ? "Rejecting…" : "Reject and delete images"}
+            </button>
+            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-lg border border-line px-4 py-2 hover:bg-panel">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -366,9 +453,16 @@ function ShareButton() {
 
 function Facts({ report: r }: { report: ReportDetail }) {
   const rows: [string, string][] = [];
-  if (r.pothole_count != null) rows.push(["Potholes in photo", String(r.pothole_count)]);
+  const isVideo = r.media_type === "video";
+  if (isVideo) {
+    const parts = [r.video_duration_s != null ? `${clock(r.video_duration_s)} video` : "Video"];
+    if (r.video_frame_s != null) parts.push(`best frame at ${clock(r.video_frame_s)}`);
+    rows.push(["Source", `${parts.join(", ")} (the video itself isn't kept)`]);
+  }
+  if (r.pothole_count != null) rows.push([isVideo ? "Potholes in frame" : "Potholes in photo", String(r.pothole_count)]);
   if (r.max_confidence != null) rows.push(["Best confidence", `${Math.round(r.max_confidence * 100)}%`]);
-  if (r.mask_area_ratio != null) rows.push(["Damaged area", `${(r.mask_area_ratio * 100).toFixed(1)}% of the photo`]);
+  if (r.mask_area_ratio != null)
+    rows.push(["Damaged area", `${(r.mask_area_ratio * 100).toFixed(1)}% of the ${isVideo ? "frame" : "photo"}`]);
   rows.push([
     "Location",
     `${r.lat.toFixed(5)}, ${r.lng.toFixed(5)} (${SOURCE_LABEL[r.location_source] ?? r.location_source}${
