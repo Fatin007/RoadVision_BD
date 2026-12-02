@@ -347,7 +347,9 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
         </div>
       )}
       <div className="flex flex-wrap gap-3">
-        {again}
+        <Link href={`/report/${report.id}`} className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover">
+          See every processing step
+        </Link>
         {report.pothole_id != null && (
           <Link href={`/pothole/${report.pothole_id}`} className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
             See this pothole
@@ -357,6 +359,9 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
           Open the map
         </Link>
       </div>
+      <button onClick={onAnother} className="text-sm text-muted underline-offset-4 hover:underline">
+        Report another pothole
+      </button>
     </div>
   );
 }

@@ -123,3 +123,63 @@ export function timeAgo(iso: string): string {
   }
   return "just now";
 }
+
+// --- Report pages ------------------------------------------------------------------------
+
+export type Detection = { box: [number, number, number, number]; conf: number; mask_ratio: number | null };
+
+export type ReportDetail = {
+  id: string;
+  status: "processing" | "done" | "no_pothole" | "failed" | "rejected";
+  pothole_id: number | null;
+  lat: number;
+  lng: number;
+  location_source: string;
+  accuracy_m: number | null;
+  media_type: string;
+  pothole_count: number | null;
+  max_confidence: number | null;
+  mask_area_ratio: number | null;
+  detections: Detection[] | null;
+  image_width: number | null;
+  image_height: number | null;
+  processing_ms: number | null;
+  model: string | null;
+  error: string | null;
+  captured_at: string | null;
+  created_at: string;
+  is_mine: boolean;
+  authority_name: string | null;
+  authority_name_bn: string | null;
+  authority_kind: string | null;
+  stages: Partial<Record<import("./api").StageName, { public_id: string; width: number; height: number }>>;
+};
+
+export type MyReport = {
+  id: string;
+  status: ReportDetail["status"];
+  created_at: string;
+  pothole_id: number | null;
+  pothole_count: number | null;
+  max_confidence: number | null;
+  error: string | null;
+  authority_name: string | null;
+  detected_public_id: string | null;
+};
+
+/** One report. Finished reports are public; unfinished ones only for their owner (RLS). */
+export const reportDetail = async (id: string) =>
+  (await call<ReportDetail>("report_detail", { p_id: id }))[0] ?? null;
+
+/** The signed-in user's reports, newest first. */
+export const myReports = () => call<MyReport>("my_reports", { p_limit: 100 });
+
+export const REPORT_STATUS: Record<ReportDetail["status"], { label: string; tone: string }> = {
+  processing: { label: "Processing", tone: "text-amber-300" },
+  done: { label: "Recorded", tone: "text-green-400" },
+  no_pothole: { label: "No pothole found", tone: "text-muted" },
+  failed: { label: "Failed", tone: "text-red-400" },
+  rejected: { label: "Removed", tone: "text-faint" },
+};
+
+export const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);

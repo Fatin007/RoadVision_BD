@@ -26,7 +26,10 @@ export default function SiteHeader() {
           {/* While the session loads (or if scripts can't run), still offer Sign in. */}
           {!loading && session ? (
             <>
-              <span className="hidden max-w-48 truncate text-muted sm:inline" title={session.user.email}>
+              <Link href="/my-reports" className="rounded-md px-2 py-1 text-muted hover:bg-panel hover:text-foreground">
+                My reports
+              </Link>
+              <span className="hidden max-w-48 truncate text-muted md:inline" title={session.user.email}>
                 {session.user.email}
               </span>
               <button onClick={signOut} className="rounded-md px-2 py-1 text-muted hover:bg-panel hover:text-foreground">

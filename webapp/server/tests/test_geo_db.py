@@ -233,3 +233,48 @@ def test_browser_can_use_map_functions(db):
                       (lng - 0.01, lat - 0.01, lng + 0.01, lat + 0.01)).fetchone()[0] >= 1
     assert db.execute("select count(*) from search_areas('Dhaka')").fetchone()[0] > 0
     assert db.execute("select count(*) from area_boundary('admin', (select id from admin_areas where level = 'division' limit 1))").fetchone()[0] == 1
+
+
+# --- Report pages ------------------------------------------------------------------------
+
+def as_user(db, user_id):
+    """Act as a signed-in browser user for the rest of the transaction."""
+    db.execute("set local role authenticated")
+    db.execute("select set_config('request.jwt.claims', %s, true)",
+               ('{"sub": "%s", "role": "authenticated"}' % user_id,))
+
+
+def test_report_detail_shows_finished_reports_to_everyone(db):
+    lat, lng = free_spot(db)
+    rid = add_report(db, lat, lng)
+    db.execute("""insert into report_stages (report_id, stage, public_id, width, height)
+                  values (%s, 'detected', 'test/detected', 640, 480)""", (rid,))
+    db.execute("select cluster_report(%s)", (rid,))
+    db.execute("set local role anon")
+    status, is_mine, authority, stages = db.execute(
+        "select status, is_mine, authority_name, stages from report_detail(%s)", (rid,)).fetchone()
+    assert status == "done" and is_mine is False
+    assert authority == "Dhaka South City Corporation"
+    assert stages["detected"] == {"public_id": "test/detected", "width": 640, "height": 480}
+
+
+def test_unfinished_reports_are_visible_only_to_their_owner(db):
+    owner = db.execute("select id from auth.users order by created_at limit 1").fetchone()
+    if owner is None:
+        pytest.skip("no Supabase user exists yet (run webapp/scripts/dev_token.py once)")
+    lat, lng = free_spot(db)
+    rid = db.execute(
+        """insert into reports (user_id, location, location_source, media_type, status, error)
+           values (%s, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, 'device', 'image', 'failed', 'boom')
+           returning id""", (owner[0], lng, lat)).fetchone()[0]
+
+    db.execute("savepoint s")
+    db.execute("set local role anon")
+    assert db.execute("select count(*) from report_detail(%s)", (rid,)).fetchone()[0] == 0
+    assert db.execute("select count(*) from my_reports()").fetchone()[0] == 0
+    db.execute("rollback to savepoint s")
+
+    as_user(db, owner[0])
+    status, is_mine = db.execute("select status, is_mine from report_detail(%s)", (rid,)).fetchone()
+    assert (status, is_mine) == ("failed", True)
+    assert rid in {r[0] for r in db.execute("select id from my_reports()")}

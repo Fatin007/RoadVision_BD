@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { imageUrl, thumbnail } from "@/lib/cloudinary";
+import { thumbnail } from "@/lib/cloudinary";
 import {
   potholeDetail,
   reportsNear,
@@ -154,15 +154,9 @@ export default function PotholeView() {
 function ReportCard({ report: r }: { report: NearbyReport }) {
   const id = r.detected_public_id ?? r.original_public_id;
   const thumb = id ? thumbnail(id) : null;
-  const full = id ? imageUrl(id) : null;
   const when = new Date(r.captured_at ?? r.created_at);
   return (
-    <a
-      href={full ?? undefined}
-      target="_blank"
-      rel="noreferrer"
-      className="block overflow-hidden rounded-xl border border-line bg-surface hover:border-accent"
-    >
+    <Link href={`/report/${r.id}`} className="block overflow-hidden rounded-xl border border-line bg-surface hover:border-accent">
       {thumb ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={thumb} alt="Detected pothole" loading="lazy" className="aspect-[4/3] w-full bg-panel object-cover" />
@@ -179,6 +173,6 @@ function ReportCard({ report: r }: { report: NearbyReport }) {
           {r.accuracy_m != null && ` ±${Math.round(r.accuracy_m)} m`} · {r.distance_m.toFixed(1)} m from centre
         </div>
       </div>
-    </a>
+    </Link>
   );
 }

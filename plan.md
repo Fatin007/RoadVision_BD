@@ -358,14 +358,16 @@ gantt
 
 **Goal:** clicking any photo shows the full DIP pipeline.
 
-- [ ] `/report/[id]`: six stages as tabs on desktop and a swipeable filmstrip on mobile.
-- [ ] A short explanation and the parameters for each stage, matching `PROCESSING_STEPS` in `gui/app.py`.
-- [ ] An original-vs-detected comparison slider, and zoom on tap.
-- [ ] Detection list: confidence per pothole and mask area.
-- [ ] "My reports" page for signed-in users, showing their status (processing, done, no pothole).
-- [ ] Share link and Open Graph image (the detected stage) for each report.
+- [x] `/report/[id]`: the six stages as a strip of thumbnails (tabs on wide screens, a scrollable filmstrip on phones); swipe or arrow keys to move between stages; tap the image to zoom to full resolution.
+- [x] Each stage's operation, parameters and purpose (`lib/stages.ts`, matching `processing/*.py` and `PROCESSING_STEPS` in `gui/app.py`); notes that every step runs on the original photo.
+- [x] Before/after slider comparing the original and detected images.
+- [x] Detection list: confidence and share of the image per pothole; hovering or tapping a row highlights its box on the image.
+- [x] "My reports" (`/my-reports`, linked in the header when signed in): all of the user's reports with status, including failed and no-pothole ones.
+- [x] Share button (phone share sheet, or copy link) and Open Graph / Twitter preview: title with pothole count and authority, 1200×630 detected image.
+- [x] Migration `004`: `report_detail` and `my_reports`, read straight from Supabase so the pages work without the API; RLS shows unfinished reports only to their owner (tested).
+- [x] Pothole page photos and the report result screen link to the step-by-step view.
 
-**Done when:** every stage of a report loads on a slow mobile connection in a reasonable time, using Cloudinary transformations rather than full-size images.
+**Done when:** every stage of a report loads on a slow mobile connection in a reasonable time, using Cloudinary transformations rather than full-size images. Measured for the sample report: strip thumbnails ~8 KB each, main view ~19 KB (WebP), full-resolution zoom ~23 KB, share preview ~47 KB.
 
 ### Sprint 6: Authority notifications
 
