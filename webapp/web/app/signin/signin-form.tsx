@@ -98,10 +98,12 @@ export default function SignInForm() {
             <input
               inputMode="numeric"
               autoComplete="one-time-code"
+              aria-label={t("signin.code")}
               placeholder={t("signin.code")}
+              maxLength={10}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-2.5 tracking-widest outline-none focus:border-foreground"
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-2.5 tracking-widest outline-none transition-colors placeholder:tracking-normal placeholder:text-faint focus:border-foreground focus:ring-2 focus:ring-accent/40"
             />
             <button
               disabled={busy || code.trim().length < 6}

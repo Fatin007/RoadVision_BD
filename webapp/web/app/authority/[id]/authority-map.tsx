@@ -12,13 +12,15 @@ import { useT } from "@/lib/i18n";
 function Outline({ outline }: { outline: AreaOutline }) {
   const map = useMap();
   useEffect(() => {
+    // Skip a map Leaflet has already torn down (dev double-mount, Fast Refresh): adding to it throws.
+    if (!map.getPane("overlayPane")) return;
     const layer = L.geoJSON(outline.geojson, {
       style: { color: "#1e2226", weight: 2.5, fillColor: "#f5c400", fillOpacity: 0.1, dashArray: "8 6" },
       interactive: false,
     }).addTo(map);
     map.fitBounds([[outline.south, outline.west], [outline.north, outline.east]], { padding: [16, 16] });
     return () => {
-      map.removeLayer(layer);
+      if (map.getPane("overlayPane")) map.removeLayer(layer);
     };
   }, [map, outline]);
   return null;
