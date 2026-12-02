@@ -168,20 +168,21 @@ Other commands, run in `webapp/web`:
 
 ## 5. Testing on your phone *(Sprint 3)*
 
-Taking photos and reading the phone's location only work on **HTTPS** pages (or `localhost`). Opening `http://<your-PC-IP>:3000` from a phone loads the site, but the browser blocks location access.
+Taking photos and reading the phone's location only work on **HTTPS** pages (or `localhost`). Opening `http://<your-PC-IP>:3000` from a phone loads the site, but the browser blocks location access. A free **Cloudflare quick tunnel** gives your local website a temporary HTTPS address, with no account needed.
 
-The plan for Sprint 3:
-1. The website forwards API calls through itself (a Next.js *rewrite* from `/api/...` to `localhost:7860`), so the phone only needs to reach one address.
-2. A free **Cloudflare quick tunnel** gives the local website a temporary HTTPS address, with no account needed:
+1. Install `cloudflared` once: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/ (on Windows: `winget install --id Cloudflare.cloudflared`).
+2. Start the API and the website as usual (sections 3 and 4).
+3. In a third terminal:
 
    ```bash
-   # Install once: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
    cloudflared tunnel --url http://localhost:3000
    ```
 
-   It prints an address like `https://random-words.trycloudflare.com`. Open it on your phone. The address changes every time you start the tunnel, and stops working when you close it.
+   It prints an address like `https://random-words.trycloudflare.com`.
+4. Add that address to Supabase so sign-in links work there: **Authentication → URL Configuration → Redirect URLs** → `https://random-words.trycloudflare.com/**` (section 6.4).
+5. Open the address on your phone and sign in **on the phone**.
 
-The tunnel makes your local site reachable by anyone who has the link while it's running, so only run it while testing.
+Only the website needs the tunnel: it forwards `/api/...` to the API on your computer, so the phone never talks to port 7860 directly. The address changes every time you start the tunnel and stops working when you close it. While it runs, anyone with the link can reach your local site, so only run it while testing.
 
 ---
 
@@ -221,11 +222,19 @@ Sprint 1's migration enables it with `create extension if not exists postgis;`. 
 
 ### 6.4 Login settings (Sprint 3)
 
-1. **Authentication → URL Configuration**:
+1. Put the **publishable key** in `webapp/web/.env.local` as `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...` (the URL line is already there), and restart `npm run dev`.
+2. **Authentication → URL Configuration**:
    - **Site URL:** `http://localhost:3000`
    - **Redirect URLs:** add `http://localhost:3000/**`. When testing on a phone through a tunnel (section 5), also add that tunnel address, for example `https://random-words.trycloudflare.com/**`.
-2. **Authentication → Providers → Email:** keep it on (used for magic links).
-3. Google sign-in is optional and needs a Google Cloud OAuth client. It's covered in Sprint 3.
+3. **Authentication → Providers → Email:** keep it on. Sign-in uses a one-time email link, so no passwords are involved.
+4. **Recommended: show a 6-digit code in the email as well.** Phone mail apps sometimes open links in their own browser, where the session doesn't reach your normal browser; the code works anywhere. In **Authentication → Emails → Templates → Magic Link**, add this line to the message body and save:
+
+   ```html
+   <p>Or enter this code: <strong>{{ .Token }}</strong></p>
+   ```
+
+5. **Email limits:** Supabase's built-in email sender is for testing and allows only a few emails per hour. If you see "Too many emails were sent recently", wait, or set up your own SMTP later under **Authentication → Emails → SMTP Settings** (Resend, section 8, can provide one).
+6. **Google sign-in (optional):** create an OAuth client in Google Cloud Console, enter its id and secret under **Authentication → Providers → Google**, then add `NEXT_PUBLIC_AUTH_GOOGLE=true` to `webapp/web/.env.local`. Without that line the Google button is hidden.
 
 ### 6.5 Free plan behaviour
 
@@ -358,13 +367,14 @@ Put it in `webapp/server/.env`. Running the daily digest locally is covered in S
 | Name | Secret? | `webapp/server/.env` | `webapp/web/.env.local` | Sprint |
 |---|---|---|---|---|
 | `WEB_ORIGIN` | no | ✓ (default `http://localhost:3000`) | | 0 |
-| `NEXT_PUBLIC_API_URL` | no | | ✓ (default `http://localhost:7860`) | 0 |
+| `API_URL` | no | | ✓ (where `/api` is forwarded; default `http://127.0.0.1:7860`) | 3 |
 | `SUPABASE_URL` | no | ✓ | | 1 |
 | `SUPABASE_SECRET_KEY` | **yes** | ✓ | | 1 |
 | `SUPABASE_JWKS_URL` | no | ✓ | | 2 |
 | `DATABASE_URL` | **yes** | ✓ | | 1 |
 | `NEXT_PUBLIC_SUPABASE_URL` | no | | ✓ | 3 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | no* | | ✓ | 3 |
+| `NEXT_PUBLIC_AUTH_GOOGLE` | no | | ✓ (`true` shows the Google button) | 3 |
 | `CLOUDINARY_URL` | **yes** | ✓ | | 2 |
 | `CLOUDINARY_FOLDER` | no | ✓ (default `roadvision`) | | 2 |
 | `STORAGE` | no | ✓ (`memory` = no Cloudinary, for testing) | | 2 |
@@ -399,6 +409,11 @@ Keep a private copy of every value in a password manager. The services show seve
 | `[Errno 10048]` / `address already in use` | Something else uses port 7860, often an API you started earlier. Close it, or use `--port 8000` and set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `webapp/web/.env.local`. |
 | Badge says "unreachable", and the browser console shows a **CORS** error | The website's address isn't in `WEB_ORIGIN` in `webapp/server/.env`. The default `http://localhost:3000` covers normal use. Restart the API after editing. |
 | Badge says "unreachable" with no CORS error | The API isn't running, or `NEXT_PUBLIC_API_URL` in `webapp/web/.env.local` is wrong. Restart `npm run dev` after editing `.env.local`. |
+| Sign-in page says "Sign-in isn't set up" | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the URL) is missing in `webapp/web/.env.local`. Add it and restart `npm run dev`. |
+| The sign-in link opens a page that says "Signing you in…" forever, or lands on the wrong site | The link's address isn't in **Redirect URLs** (6.4), or it opened in a different browser. Use the 6-digit code instead. |
+| "Too many emails were sent recently" | Supabase's built-in email sender allows only a few emails per hour. Wait, or set up SMTP (6.4). |
+| Location is blocked on the phone | The page isn't on HTTPS. Open it through the tunnel address (section 5), not `http://<PC-IP>:3000`. |
+| `npm run dev` shows `EPERM: operation not permitted, rename ... .next\dev\...` | Windows briefly locked a file (often antivirus scanning). Next.js retries and the page loads after a refresh. If it keeps happening, exclude `webapp/web/.next` from real-time scanning. |
 | `npm run dev` says port 3000 is in use | Next.js picks 3001 instead. Add `http://localhost:3001` to `WEB_ORIGIN`, or close the other program. |
 | Supabase connection times out | You used the Direct connection string. Use the **Session pooler** string (6.2). |
 | Your connection string uses port `6543` and ends with `?pgbouncer=true` | That's the **Transaction pooler** string. It works too; the scripts ignore `pgbouncer=true` automatically. |

@@ -328,13 +328,15 @@ gantt
 
 **Goal:** a user on a phone can report a pothole from start to finish.
 
-- [ ] Supabase Auth in the web app: email magic link and Google, and a sign-in page.
-- [ ] `/report/new`: *Take photo* (`capture="environment"`) and *Upload photo/video* buttons.
-- [ ] Location: `exifr` on the original file, then `navigator.geolocation` with accuracy, then a draggable pin on a small map. Show where the location came from.
-- [ ] Downscale to 1600 px in the browser after reading EXIF, then upload with the JWT.
-- [ ] Progress screen: subscribe to the report row with Supabase realtime, with polling as a fallback.
-- [ ] Result screen: detected image, pothole count, authority name and a link to the pipeline page (built in Sprint 5).
-- [ ] Phone testing: a Next.js rewrite from `/api/*` to `localhost:7860`, so the phone needs only one address, and a Cloudflare quick tunnel for HTTPS (the camera and location need it). See `webapp/docs/SETUP.md` section 5.
+- [x] Supabase Auth in the web app: email magic link with a 6-digit code as backup, optional Google (`NEXT_PUBLIC_AUTH_GOOGLE=true`), sign-in page, header with sign-in state.
+- [x] `/report/new`: *Take photo* (`capture="environment"`) and *Upload photo* buttons.
+- [x] Location: `exifr` on the original file, then `navigator.geolocation` with accuracy (requested when *Take photo* is tapped), then a draggable pin / tap on a Leaflet map. Shows where the location came from and warns when accuracy is worse than 30 m. The API now accepts `location_source=exif` from the browser.
+- [x] Downscale to 1600 px in the browser after reading EXIF (`createImageBitmap` keeps photos upright), then upload with the login token and an upload progress bar.
+- [x] Progress screen: polls `GET /api/reports/{id}` every 1.5 s. Supabase realtime was dropped: processing takes seconds, so polling is simpler and needs no extra setup.
+- [x] Result screen: detected image, pothole count, best confidence, pothole number and authority (English and Bangla); clear messages for "no pothole found" and failures.
+- [x] Phone testing: `/api/*` is forwarded to the Python API by `next.config.ts`; `*.trycloudflare.com` allowed for the dev server; tunnel steps in `webapp/docs/SETUP.md` section 5.
+- [x] Checked: lint, type check and production build pass; all pages load; an upload through the website's `/api` forwarding with a real login was processed and stored (then deleted). Database tests no longer assume an empty database.
+- [x] Publishable key and Supabase URL settings added; signed in and reported from a real phone through the tunnel (phone GPS, ±106 m, routed to Dhaka South).
 
 **Done when:** a photo taken on a real Android phone and one on an iPhone both appear in the database with a sensible location.
 

@@ -38,6 +38,25 @@ def add_report(db, lat, lng, metres=0.0, bearing_deg=0.0, status="done", confide
     ).fetchone()[0]
 
 
+def free_spot(db, near=MOTIJHEEL):
+    """A point 50-150 m from `near` with no existing pothole within 20 m, so tests don't
+    depend on an empty database (real reports may exist at the test locations)."""
+    for _ in range(50):
+        lat, lng = db.execute(
+            """select ST_Y(g::geometry), ST_X(g::geometry) from (
+                 select ST_Project(ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography,
+                                   50 + random() * 100, random() * 2 * pi()) as g) x""",
+            (near[1], near[0]),
+        ).fetchone()
+        busy = db.execute(
+            "select exists (select 1 from potholes where ST_DWithin(location, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, 20))",
+            (lng, lat),
+        ).fetchone()[0]
+        if not busy:
+            return lat, lng
+    raise AssertionError("no free test spot found")
+
+
 # --- Bangladesh check ------------------------------------------------------------
 
 @pytest.mark.parametrize("lat,lng,expected", [
@@ -76,7 +95,7 @@ def test_every_upazila_has_a_district(db):
 # --- 20 ft radius --------------------------------------------------------------------
 
 def test_reports_near_uses_20_ft_radius(db):
-    lat, lng = MOTIJHEEL
+    lat, lng = free_spot(db)
     at_point = add_report(db, lat, lng)
     at_5m = add_report(db, lat, lng, metres=5, bearing_deg=90)
     at_8m = add_report(db, lat, lng, metres=8, bearing_deg=270)
@@ -91,7 +110,7 @@ def test_reports_near_uses_20_ft_radius(db):
 # --- Clustering ------------------------------------------------------------------------
 
 def test_cluster_report_groups_within_6_1_m(db):
-    lat, lng = MOTIJHEEL
+    lat, lng = free_spot(db)
     first = add_report(db, lat, lng, confidence=0.5)
     near = add_report(db, lat, lng, metres=5, bearing_deg=0, confidence=0.9)
     far = add_report(db, lat, lng, metres=8, bearing_deg=180)
@@ -115,7 +134,7 @@ def test_cluster_report_groups_within_6_1_m(db):
 
 
 def test_potholes_in_area_and_bbox(db):
-    lat, lng = MOTIJHEEL
+    lat, lng = free_spot(db)
     pid = db.execute("select cluster_report(%s)", (add_report(db, lat, lng),)).fetchone()[0]
     dscc = db.execute("select id from authorities where code = 'cc:dhaka-south'").fetchone()[0]
     dncc = db.execute("select id from authorities where code = 'cc:dhaka-north'").fetchone()[0]

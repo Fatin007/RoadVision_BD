@@ -174,7 +174,8 @@ def create_report(
     file: UploadFile = File(..., description="Photo of the pothole (JPEG, PNG, WebP, ...)"),
     lat: float | None = Form(None),
     lng: float | None = Form(None),
-    location_source: str = Form("device", description="'device' (phone GPS) or 'manual' (pin on map)"),
+    location_source: str = Form("device", description="'exif' (GPS read from the photo by the browser), "
+                                                   "'device' (phone GPS) or 'manual' (pin on map)"),
     accuracy_m: float | None = Form(None, ge=0),
     captured_at: str | None = Form(None, description="ISO 8601, when the photo was taken"),
     user: User = Depends(current_user),
@@ -200,8 +201,9 @@ def create_report(
     if meta.has_location:
         lat, lng, source, accuracy = meta.lat, meta.lng, "exif", None
     elif lat is not None and lng is not None:
-        if location_source not in ("device", "manual"):
-            raise HTTPException(422, "location_source must be 'device' or 'manual'.")
+        # The website reads EXIF itself before shrinking the photo (which drops EXIF).
+        if location_source not in ("exif", "device", "manual"):
+            raise HTTPException(422, "location_source must be 'exif', 'device' or 'manual'.")
         if not (-90 <= lat <= 90 and -180 <= lng <= 180):
             raise HTTPException(422, "lat/lng are out of range.")
         source, accuracy = location_source, accuracy_m
