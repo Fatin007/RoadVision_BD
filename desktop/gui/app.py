@@ -9,7 +9,7 @@ from PIL import Image, ImageTk
 
 from detection.draw import annotate
 from detection.model import MODEL_PATH, load_model
-from detection.stream import Stream
+from gui.stream import Stream
 from processing.enhancement import enhance
 from processing.morphology import apply_morphology
 from processing.restoration import restore
