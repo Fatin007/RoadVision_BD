@@ -47,7 +47,7 @@ Project layout:
 
 ```
 RoadVision_BD/
-├── main.py, gui/            desktop app (unchanged)
+├── desktop/                desktop app (python desktop/main.py)
 ├── processing/, detection/  image pipeline + YOLO, shared by the desktop app and the API
 ├── models/best.pt           trained model
 └── webapp/
@@ -110,7 +110,7 @@ cp webapp/server/.env.example webapp/server/.env
 Notes:
 - If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 - If you have an NVIDIA GPU, install PyTorch with the command from https://pytorch.org/get-started/locally/ instead of the CPU line. Detection becomes much faster.
-- If you already installed the desktop app's requirements in this environment, PyTorch and Ultralytics are already there; the `webapp/server/requirements.txt` line adds FastAPI and Uvicorn.
+- If you already installed the desktop app's requirements (`desktop/requirements.txt`) in this environment, PyTorch and Ultralytics are already there; the `webapp/server/requirements.txt` line adds FastAPI and Uvicorn.
 
 ### 3.2 Every time
 
@@ -539,7 +539,7 @@ Keep a private copy of every value in a password manager. The services show seve
 - [ ] `python webapp/run_api.py` starts, and http://localhost:7860/health shows `"model": "ready"`.
 - [ ] `npm run dev` in `webapp/web` starts, and http://localhost:3000 shows the green **Processing server ready** badge.
 - [ ] Stopping the API turns the badge red ("unreachable, retrying"), and starting it again turns it green without reloading the page.
-- [ ] The desktop app still starts with `python main.py`.
+- [ ] The desktop app still starts with `python desktop/main.py`.
 
 ---
 
@@ -548,7 +548,7 @@ Keep a private copy of every value in a password manager. The services show seve
 | Problem | Likely cause and fix |
 |---|---|
 | `ModuleNotFoundError: No module named 'fastapi'` (or `uvicorn`) | The virtual environment isn't active, or step 3.1 was skipped. Activate it and run `pip install -r webapp/server/requirements.txt`. |
-| `ModuleNotFoundError: No module named 'detection'` | Start the API with `python webapp/run_api.py`, not by running `main.py` inside `webapp/server`. |
+| `ModuleNotFoundError: No module named 'detection'` | Start the API with `python webapp/run_api.py`, not by running `webapp/server/app/main.py` directly. |
 | `/health` shows `"model": "error"` | The `error` field says why. It's usually a missing `models/best.pt` or an Ultralytics version problem (`pip install -U "ultralytics>=8.4.0"`). |
 | `[Errno 10048]` / `address already in use` | Something else uses port 7860, often an API you started earlier. Close it, or use `--port 8000` and set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `webapp/web/.env.local`. |
 | Badge says "unreachable", and the browser console shows a **CORS** error | The website's address isn't in `WEB_ORIGIN` in `webapp/server/.env`. The default `http://localhost:3000` covers normal use. Restart the API after editing. |

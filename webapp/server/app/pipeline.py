@@ -16,7 +16,7 @@ from processing.morphology import apply_morphology
 from processing.restoration import restore
 from processing.segmentation import segment
 
-# (stage name, description, function). Descriptions match PROCESSING_STEPS in gui/app.py.
+# (stage name, description, function). Descriptions match PROCESSING_STEPS in desktop/gui/app.py.
 DIP_STAGES = [
     ("enhanced", "Histogram equalization", enhance),
     ("restored", "Gaussian blur, 5×5", restore),

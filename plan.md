@@ -200,7 +200,7 @@ If no pothole is found, the report becomes `no_pothole`, its Cloudinary images a
 
 ```
 RoadVision_BD/
-├── main.py, gui/                 # desktop app (unchanged)
+├── desktop/                      # desktop app (moved here after Sprint 8)
 ├── processing/, detection/       # shared pipeline (small addition: detect())
 ├── models/best.pt
 └── webapp/                       # everything for the web app

@@ -6,7 +6,7 @@
 
 RoadVision BD has two parts that share one image pipeline:
 
-- **Desktop app** (`main.py`): a Tkinter window that applies four classical digital image processing (DIP) steps to a road image and runs a custom-trained YOLO segmentation model on images, videos and a live webcam.
+- **Desktop app** ([`desktop/`](desktop/)): a Tkinter window that applies four classical digital image processing (DIP) steps to a road image and runs a custom-trained YOLO segmentation model on images, videos and a live webcam.
 - **Web app** (`webapp/`): people take a photo or video on their phone; the server reads its location, runs the same DIP steps and YOLO, puts the pothole on a public map, and assigns it to the responsible city corporation or upazila, which gets a daily email summary.
 
 ---
@@ -171,7 +171,7 @@ Training output (`runs/`) is ignored by git.
 
 - Python 3.10 or newer (3.8+ works).
 - Tkinter, included with the standard Python installers on Windows and macOS. On Debian/Ubuntu: `sudo apt install python3-tk`.
-- The packages in [requirements.txt](requirements.txt): `opencv-python`, `numpy`, `matplotlib`, `ultralytics>=8.4.0`, `torch`, `torchvision`, `pillow`.
+- The packages in [desktop/requirements.txt](desktop/requirements.txt): `opencv-python`, `numpy`, `matplotlib`, `ultralytics>=8.4.0`, `torch`, `torchvision`, `pillow`.
 - Optional: an NVIDIA GPU with CUDA for faster inference, and a webcam for live mode.
 
 ### Install and run
@@ -184,8 +184,8 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows
 source .venv/bin/activate       # macOS / Linux
 
-pip install -r requirements.txt
-python main.py
+pip install -r desktop/requirements.txt
+python desktop/main.py
 ```
 
 > **GPU users:** `pip install torch` may install a CPU-only build. Install PyTorch first with the command for your system from [pytorch.org](https://pytorch.org/get-started/locally/), then the requirements.
@@ -311,12 +311,16 @@ Run the API tests (104 of them) with `python -m pytest webapp/server/tests`.
 
 ```text
 RoadVision_BD/
-├── main.py                     # Desktop app entry point (DPI awareness, starts the Tk app)
-├── requirements.txt            # Desktop app dependencies
 ├── PotholeDetection_py.ipynb   # Colab notebook for training the model
 ├── plan.md                     # Web app plan and sprint history
 │
-├── gui/app.py                  # Desktop window: sidebar, image panels, status bar
+├── desktop/                    # Desktop app
+│   ├── main.py                 #   Entry point: python desktop/main.py
+│   ├── requirements.txt        #   Desktop app dependencies
+│   ├── gui/app.py              #   Window: sidebar, image panels, status bar
+│   ├── gui/stream.py           #   Stream: non-blocking video / camera reader for Tk
+│   └── utils/file_handler.py   #   File dialog, format check, Unicode-safe reading
+│
 ├── processing/                 # The four DIP steps (shared by both apps)
 │   ├── enhancement.py          #   enhance(): histogram equalization
 │   ├── restoration.py          #   restore(): 5×5 Gaussian blur
@@ -324,9 +328,7 @@ RoadVision_BD/
 │   └── segmentation.py         #   segment(): adaptive threshold
 ├── detection/                  # YOLO (shared by both apps)
 │   ├── model.py                #   MODEL_PATH, load_model()
-│   ├── draw.py                 #   detect(), draw(), annotate()
-│   └── stream.py               #   Stream: non-blocking video / camera reader for Tk
-├── utils/file_handler.py       # File dialog, format check, Unicode-safe reading
+│   └── draw.py                 #   detect(), draw(), annotate()
 ├── models/best.pt              # Trained segmentation weights
 ├── screenshots/                # Images used in this README
 │
@@ -352,9 +354,11 @@ RoadVision_BD/
 
 ### Desktop app modules
 
-- **`main.py`**: enables per-monitor DPI awareness on Windows and starts `PotholeDetectionApp`.
+All under [`desktop/`](desktop/).
+
+- **`main.py`**: puts the repository root on the import path (for `processing/`, `detection/` and `models/`), enables per-monitor DPI awareness on Windows and starts `PotholeDetectionApp`.
 - **`gui/app.py`**: `PROCESSING_STEPS` (the sidebar buttons are generated from it), `ImagePanel` (a canvas that scales an OpenCV image to fit) and `PotholeDetectionApp` (`open_file`, `show_step`, `detect`, `start_camera`, `stop_stream`, `save_result`).
-- **`detection/stream.py`**: `Stream(root, source, process, on_frame, on_done)` reads one frame per Tk tick from a file or camera and always releases the capture.
+- **`gui/stream.py`**: `Stream(root, source, process, on_frame, on_done)` reads one frame per Tk tick from a file or camera and always releases the capture.
 - **`utils/file_handler.py`**: `upload_file()` returns `(path, type, image)`; `IMAGE_EXTS` and `VIDEO_EXTS` list the accepted formats.
 
 ### Processing API (`webapp/server/app/`)
@@ -380,8 +384,8 @@ RoadVision_BD/
 - **Other weights**: replace `models/best.pt`, or change `MODEL_PATH` in [detection/model.py](detection/model.py).
 - **Colours and mask opacity**: `BOX_COLOR`, `MASK_COLOR` and `MASK_ALPHA` in [detection/draw.py](detection/draw.py) (BGR order).
 - **DIP parameters**: kernel sizes, block size and `C` are set in the functions in [processing/](processing/).
-- **A new desktop processing step**: write a function that takes and returns an image, and add a `(name, description, function)` entry to `PROCESSING_STEPS` in [gui/app.py](gui/app.py).
-- **Another camera**: change the `0` in `start_camera()` in [gui/app.py](gui/app.py) to another index or a stream URL.
+- **A new desktop processing step**: write a function that takes and returns an image, and add a `(name, description, function)` entry to `PROCESSING_STEPS` in [desktop/gui/app.py](desktop/gui/app.py).
+- **Another camera**: change the `0` in `start_camera()` in [desktop/gui/app.py](desktop/gui/app.py) to another index or a stream URL.
 - **Confidence filter**: pass `conf=` to the model call in `detect()`, for example `model(frame, conf=0.4, verbose=False)`.
 - **Web app limits**: `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_VIDEO_SECONDS`, `MAX_IMAGE_SIDE` and `DAILY_REPORT_LIMIT` in `webapp/server/.env`.
 
