@@ -344,11 +344,13 @@ gantt
 
 **Goal:** anyone can find potholes in an area and see every photo of one spot.
 
-- [ ] Home page: full-screen Leaflet map centred on Bangladesh. Load potholes with `potholes_in_bbox` when the map moves (debounced), and cluster markers.
-- [ ] Colour pins by status (open, notified, fixed) and add a legend.
-- [ ] Area search: a typeahead using `search_areas` (English and Bangla names). Selecting a result zooms to its boundary, outlines it and lists the count.
-- [ ] `/pothole/[id]`: a mini map with a 6.1 m circle and a photo grid from `reports_near`, showing date, confidence and GPS accuracy. Shows the authority and status.
-- [ ] Cloudinary thumbnails (`w_400,c_fill,f_auto,q_auto`) for grids and pin pop-ups.
+- [x] Home page: full-screen Leaflet map of Bangladesh. Potholes load with `potholes_in_bbox` 300 ms after the map stops moving, shown as clustered pins (`leaflet.markercluster` 1.5, the release for Leaflet 1.9).
+- [x] Pins coloured by status (reported, notified, acknowledged, fixed) with a legend; each pin's popup shows reports, last report and a link to its page.
+- [x] Area search: typeahead over `search_areas` (English, Bangla and old spellings). Choosing an area outlines it, zooms to it and shows how many potholes it has.
+- [x] `/pothole/[id]`: mini map with the 20 ft (6.1 m) circle and each photo's position, photo grid from `reports_near` (date, confidence, location source, accuracy, distance), authority card, coordinates and a Google Maps link. Migration `003` adds `pothole_detail`.
+- [x] Cloudinary thumbnails (`w_480,h_360,c_fill,g_auto,f_auto,q_auto`) built from `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`.
+- [x] Report result screen links to the pothole page and the map.
+- [x] Checked: 31 database tests (including every map function as the anonymous browser role); the map's data calls with the public key; lint, type check and build; all pages load.
 
 **Done when:** searching "Dhaka South" shows only potholes inside its boundary, and clicking a pin lists every photo within 20 ft.
 
