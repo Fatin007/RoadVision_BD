@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-type Health = { status: string; model: string; task: string | null; error: string | null };
+import { API_BASE } from "@/lib/api";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:7860";
+type Health = { status: string; model: string; task: string | null; error: string | null; database?: string; storage?: string };
 
 export default function ApiStatus() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -17,7 +17,8 @@ export default function ApiStatus() {
     // Keep polling until the model reports ready (it loads for a few seconds after a restart).
     const check = async () => {
       try {
-        const res = await fetch(`${API_URL}/health`, { cache: "no-store" });
+        const res = await fetch(`${API_BASE}/health`, { cache: "no-store" });
+        if (!res.ok) throw new Error(String(res.status));
         const data: Health = await res.json();
         if (cancelled) return;
         setHealth(data);
@@ -40,7 +41,7 @@ export default function ApiStatus() {
   let text = "Connecting to the processing server…";
   if (failed) {
     dot = "bg-red-500";
-    text = "Processing server unreachable, retrying…";
+    text = "Processing server not running (python webapp/run_api.py), retrying…";
   } else if (health?.model === "ready") {
     dot = "bg-green-500";
     text = `Processing server ready · ${health.task ?? "model"} model loaded`;
@@ -52,7 +53,7 @@ export default function ApiStatus() {
   }
 
   return (
-    <div className="inline-flex items-center gap-2 rounded-full border border-zinc-700 bg-zinc-900 px-4 py-1.5 text-sm text-zinc-300">
+    <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-1.5 text-sm text-muted">
       <span className={`h-2 w-2 rounded-full ${dot}`} aria-hidden />
       <span role="status">{text}</span>
     </div>

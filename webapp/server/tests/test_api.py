@@ -157,7 +157,7 @@ def test_missing_location_is_rejected(client):
 
 
 def test_bad_location_source_is_rejected(client):
-    resp = upload(client, jpeg(), {**MOTIJHEEL, "location_source": "exif"})
+    resp = upload(client, jpeg(), {**MOTIJHEEL, "location_source": "video_meta"})
     assert resp.status_code == 422
 
 

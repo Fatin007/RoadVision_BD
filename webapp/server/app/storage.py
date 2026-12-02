@@ -55,12 +55,20 @@ class CloudinaryStorage:
     def delete_report(self, report_id: str) -> None:
         import cloudinary.api
 
+        import cloudinary.exceptions
+
         prefix = f"{self.folder}/{report_id}/"
         try:
             cloudinary.api.delete_resources_by_prefix(prefix, resource_type="image")
-            cloudinary.api.delete_folder(prefix.rstrip("/"))
         except Exception:  # cleanup is best effort; the report row records what happened
-            log.warning("could not fully delete %s from Cloudinary", prefix, exc_info=True)
+            log.warning("could not delete images under %s from Cloudinary", prefix, exc_info=True)
+            return
+        try:
+            cloudinary.api.delete_folder(prefix.rstrip("/"))
+        except cloudinary.exceptions.NotFound:
+            pass  # accounts that don't create folders for public_id paths have nothing to remove
+        except Exception:
+            log.info("empty folder %s left in Cloudinary", prefix)
 
 
 class MemoryStorage:
