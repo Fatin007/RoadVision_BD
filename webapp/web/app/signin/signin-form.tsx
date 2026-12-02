@@ -1,5 +1,6 @@
 "use client";
 
+import { KeyRound, MailCheck } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -71,7 +72,7 @@ export default function SignInForm() {
   }
 
   if (configError) {
-    return <p className="rounded-lg border border-red-900 bg-red-950/40 p-4 text-sm text-red-300">{configError}</p>;
+    return <p className="rounded-2xl bg-danger-soft p-4 text-sm text-danger">{configError}</p>;
   }
   if (loading || session) {
     return <p className="text-center text-sm text-muted">{t("signin.signingIn")}</p>;
@@ -80,13 +81,19 @@ export default function SignInForm() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("signin.title")}</h1>
+        <span className="mb-3 grid size-12 place-items-center rounded-2xl bg-accent text-accent-ink">
+          <KeyRound className="size-6" aria-hidden />
+        </span>
+        <h1 className="text-3xl">{t("signin.title")}</h1>
         <p className="text-sm text-muted">{t("signin.intro")}</p>
       </div>
 
       {sentTo ? (
         <div className="space-y-4">
-          <p className="rounded-lg border border-line bg-surface p-4 text-sm">{t("signin.sent", { email: sentTo })}</p>
+          <p className="flex gap-3 rounded-3xl bg-surface p-5 text-sm">
+            <MailCheck className="size-5 shrink-0 text-success" aria-hidden />
+            {t("signin.sent", { email: sentTo })}
+          </p>
           <form onSubmit={verifyCode} className="flex gap-2">
             <input
               inputMode="numeric"
@@ -94,11 +101,11 @@ export default function SignInForm() {
               placeholder={t("signin.code")}
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 py-2.5 tracking-widest outline-none focus:border-accent"
+              className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-2.5 tracking-widest outline-none focus:border-foreground"
             />
             <button
               disabled={busy || code.trim().length < 6}
-              className="rounded-lg bg-accent px-4 font-medium text-white hover:bg-accent-hover disabled:opacity-40"
+              className="rounded-full bg-accent px-4 font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-40"
             >
               {t("signin.verify")}
             </button>
@@ -119,12 +126,12 @@ export default function SignInForm() {
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-line bg-panel px-3 py-2.5 outline-none focus:border-accent"
+              className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 outline-none placeholder:text-faint focus:border-foreground"
             />
           </label>
           <button
             disabled={busy}
-            className="w-full rounded-lg bg-accent py-2.5 font-medium text-white hover:bg-accent-hover disabled:opacity-40"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-3 font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-40"
           >
             {busy ? t("signin.sending") : t("signin.send")}
           </button>
@@ -134,13 +141,13 @@ export default function SignInForm() {
       {GOOGLE_ENABLED && !sentTo && (
         <button
           onClick={google}
-          className="w-full rounded-lg border border-line bg-surface py-2.5 font-medium hover:bg-panel"
+          className="w-full rounded-full border border-line bg-surface py-3 font-medium hover:bg-panel"
         >
           {t("signin.google")}
         </button>
       )}
 
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
     </div>
   );
 }

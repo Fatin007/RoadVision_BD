@@ -1,5 +1,18 @@
 "use client";
 
+import {
+  ArrowLeft,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  ListChecks,
+  MapPin,
+  Share2,
+  ShieldAlert,
+  Trash2,
+  X,
+  ZoomIn,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -10,6 +23,8 @@ import { isAdmin, isUuid, REPORT_STATUS, reportDetail, type ReportDetail } from 
 import { clockT, dateT, useT, type Key, type T } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { STAGES, stageInfo } from "@/lib/stages";
+
+import { btnSecondary } from "../../ui";
 
 const MAIN = "w_1280,c_limit"; // Cloudinary: never upscale, at most 1280 px wide
 const THUMB = "w_240,h_180,c_fill";
@@ -77,7 +92,10 @@ export default function ReportView() {
       <div className="space-y-3">
         <h1 className="text-xl font-semibold">{t("rv.notFound")}</h1>
         <p className="text-sm text-muted">{t("rv.notFoundText")}</p>
-        <Link href="/my-reports" className="text-sm text-accent hover:underline">{t("nav.myReports")} →</Link>
+        <Link href="/my-reports" className="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline">
+          <ListChecks className="size-4" aria-hidden />
+          {t("nav.myReports")}
+        </Link>
       </div>
     );
   }
@@ -85,11 +103,14 @@ export default function ReportView() {
     return (
       <div className="space-y-3">
         <h1 className="text-xl font-semibold">{t("rv.own.deleted")}</h1>
-        <Link href="/my-reports" className="text-sm text-accent hover:underline">{t("nav.myReports")} →</Link>
+        <Link href="/my-reports" className="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline">
+          <ListChecks className="size-4" aria-hidden />
+          {t("nav.myReports")}
+        </Link>
       </div>
     );
   }
-  if (load.kind === "error") return <p className="text-sm text-red-400">{load.message}</p>;
+  if (load.kind === "error") return <p className="text-sm text-danger">{load.message}</p>;
   if (load.kind === "loading") return <p className="text-sm text-muted">{t("common.loading")}</p>;
 
   return (
@@ -109,41 +130,58 @@ function ReportBody({ report: r, onRejected, onDeleted }: { report: ReportDetail
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <Link href="/" className="text-muted hover:text-foreground">{t("common.map")}</Link>
+      <nav className="-ml-2.5 flex flex-wrap items-center gap-1 text-sm">
+        <Link href="/" className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-muted hover:bg-panel hover:text-foreground">
+          <ArrowLeft className="size-4" aria-hidden />
+          {t("common.map")}
+        </Link>
         {r.pothole_id != null && (
-          <Link href={`/pothole/${r.pothole_id}`} className="text-muted hover:text-foreground">
+          <Link href={`/pothole/${r.pothole_id}`} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-muted hover:bg-panel hover:text-foreground">
+            <MapPin className="size-4" aria-hidden />
             {t("common.potholeN", { id: r.pothole_id })}
           </Link>
         )}
-        {r.is_mine && <Link href="/my-reports" className="text-muted hover:text-foreground">{t("nav.myReports")}</Link>}
-      </div>
+        {r.is_mine && (
+          <Link href="/my-reports" className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-muted hover:bg-panel hover:text-foreground">
+            <ListChecks className="size-4" aria-hidden />
+            {t("nav.myReports")}
+          </Link>
+        )}
+      </nav>
 
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{t("rv.title")}</h1>
-          <p className="text-sm text-muted">
-            {dateT(t, when, { dateStyle: "medium", timeStyle: "short" })}
-            {r.authority_name && ` · ${r.authority_name}`}
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="text-3xl sm:text-4xl">{t("rv.title")}</h1>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+            <span>{dateT(t, when, { dateStyle: "medium", timeStyle: "short" })}</span>
+            {r.authority_name && (
+              <span className="inline-flex items-center gap-1.5">
+                <Building2 className="size-4" aria-hidden />
+                {r.authority_name}
+              </span>
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className={`text-sm ${status.tone}`}>{t(`rstatus.${r.status}`)}</span>
+        <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1.5 rounded-full bg-panel px-3 py-1.5 text-sm font-medium ${status.tone}`}>
+            <span className="size-2 rounded-full bg-current" aria-hidden />
+            {t(`rstatus.${r.status}`)}
+          </span>
           {r.status === "done" && <ShareButton />}
         </div>
       </header>
 
-      {r.status === "processing" && <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">{t("rv.processing")}</p>}
+      {r.status === "processing" && <p className="rounded-2xl bg-panel p-4 text-sm text-muted">{t("rv.processing")}</p>}
       {r.status === "no_pothole" && (
-        <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">
+        <p className="rounded-2xl bg-panel p-4 text-sm text-muted">
           {t(isVideo ? "rv.noPotholeVideo" : "rv.noPotholePhoto")}
         </p>
       )}
       {r.status === "failed" && (
-        <p className="rounded-lg border border-red-900 bg-red-950/40 p-4 text-sm text-red-300">{r.error ?? t("rv.notProcessed")}</p>
+        <p className="rounded-2xl bg-danger-soft p-4 text-sm text-danger">{r.error ?? t("rv.notProcessed")}</p>
       )}
       {r.status === "rejected" && (
-        <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">
+        <p className="rounded-2xl bg-panel p-4 text-sm text-muted">
           {t("rv.removed")}
         </p>
       )}
@@ -191,14 +229,18 @@ function AdminActions({ id, onRejected }: { id: string; onRejected: () => void }
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-red-900/60 p-4 text-sm">
+    <section className="space-y-3 rounded-2xl border border-danger/30 p-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-medium">{t("rv.mod.title")}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <ShieldAlert className="size-[18px] text-danger" aria-hidden />
+            {t("rv.mod.title")}
+          </h2>
           <p className="text-xs text-faint">{t("rv.mod.only")}</p>
         </div>
         {!open && (
-          <button onClick={() => setOpen(true)} className="rounded-lg border border-red-900 px-3 py-1.5 text-red-300 hover:bg-red-950/40">
+          <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 px-3.5 py-1.5 text-danger hover:bg-danger-soft">
+            <ShieldAlert className="size-4" aria-hidden />
             {t("rv.mod.reject")}
           </button>
         )}
@@ -211,14 +253,14 @@ function AdminActions({ id, onRejected }: { id: string; onRejected: () => void }
             onChange={(e) => setReason(e.target.value)}
             maxLength={500}
             placeholder={t("rv.mod.reason")}
-            className="w-full rounded-lg border border-line bg-panel px-3 py-2 outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 outline-none placeholder:text-faint focus:border-foreground"
           />
-          {error && <p className="text-red-400">{error}</p>}
+          {error && <p className="text-danger">{error}</p>}
           <div className="flex gap-2">
-            <button onClick={reject} disabled={busy} className="rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-600 disabled:opacity-50">
+            <button onClick={reject} disabled={busy} className="rounded-full bg-danger px-5 py-2.5 font-medium text-white hover:opacity-90 disabled:opacity-50">
               {busy ? t("rv.mod.busy") : t("rv.mod.go")}
             </button>
-            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-lg border border-line px-4 py-2 hover:bg-panel">
+            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-full border border-line bg-surface px-5 py-2.5 hover:bg-panel">
               {t("common.cancel")}
             </button>
           </div>
@@ -269,8 +311,9 @@ function Pipeline({ report: r }: { report: ReportDetail }) {
   return (
     <section className="space-y-4">
       {/* Stage strip: tabs on wide screens, a swipeable filmstrip on phones */}
-      <div className="-mx-4 overflow-x-auto px-4" role="tablist" aria-label={t("rv.steps")}>
-        <div className="flex gap-2">
+      <div className="-mx-4 overflow-x-auto px-4 pb-1" role="tablist" aria-label={t("rv.steps")}>
+        <div className="relative flex w-max gap-3">
+          <div className="lane-line pointer-events-none absolute inset-x-4 top-[42px] h-[3px] sm:top-[48px]" aria-hidden />
           {available.map((s, i) => {
             const active = s.name === current;
             return (
@@ -279,8 +322,8 @@ function Pipeline({ report: r }: { report: ReportDetail }) {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setCurrent(s.name)}
-                className={`w-28 shrink-0 overflow-hidden rounded-lg border text-left sm:w-32 ${
-                  active ? "border-accent bg-accent/10" : "border-line bg-surface hover:border-faint"
+                className={`relative w-28 shrink-0 overflow-hidden rounded-2xl border-2 bg-surface text-left transition-colors sm:w-32 ${
+                  active ? "border-accent" : "border-transparent hover:border-line"
                 }`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -322,7 +365,7 @@ function Pipeline({ report: r }: { report: ReportDetail }) {
             />
             {box && (
               <div
-                className="pointer-events-none absolute border-2 border-yellow-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+                className="pointer-events-none absolute border-2 border-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
                 style={{
                   left: `${(box[0] / w) * 100}%`,
                   top: `${(box[1] / h) * 100}%`,
@@ -333,23 +376,32 @@ function Pipeline({ report: r }: { report: ReportDetail }) {
             )}
           </div>
           <div className="flex items-center justify-between text-xs text-faint">
-            <button onClick={() => step(-1)} className="rounded px-2 py-1 hover:bg-panel hover:text-foreground">{t("rv.prev")}</button>
-            <span>{t("rv.stepOf", { i: index + 1, n: available.length })}</span>
-            <button onClick={() => step(1)} className="rounded px-2 py-1 hover:bg-panel hover:text-foreground">{t("rv.next")}</button>
+            <button onClick={() => step(-1)} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 hover:bg-panel hover:text-foreground">
+              <ChevronLeft className="size-4" aria-hidden />
+              {t("rv.prev")}
+            </button>
+            <span className="inline-flex items-center gap-1.5 text-center">
+              <ZoomIn className="hidden size-3.5 sm:block" aria-hidden />
+              {t("rv.stepOf", { i: index + 1, n: available.length })}
+            </span>
+            <button onClick={() => step(1)} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 hover:bg-panel hover:text-foreground">
+              {t("rv.next")}
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
           </div>
         </div>
 
         <aside className="space-y-4">
-          <div className="rounded-xl border border-line bg-surface p-4">
+          <div className="rounded-2xl bg-surface p-4">
             <div className="text-xs text-faint">{t("rv.step", { i: index + 1 })}</div>
-            <h2 className="text-lg font-medium">{info.title}</h2>
+            <h2 className="text-2xl">{info.title}</h2>
             <div className="mt-2 text-sm">{info.operation}</div>
-            <div className="font-mono text-xs text-muted">{info.params}</div>
+            <div className="text-xs text-faint">{info.params}</div>
             <p className="mt-3 text-sm text-muted">{info.purpose}</p>
           </div>
 
           {r.detections && r.detections.length > 0 && (
-            <div className="rounded-xl border border-line bg-surface p-4">
+            <div className="rounded-2xl bg-surface p-4">
               <h3 className="mb-2 text-sm font-medium">
                 {t("rv.detections")} <span className="font-normal text-faint">{t("rv.hover")}</span>
               </h3>
@@ -374,7 +426,7 @@ function Pipeline({ report: r }: { report: ReportDetail }) {
                       <td className="py-1">
                         <div className="flex items-center gap-2">
                           <div className="h-1.5 w-16 overflow-hidden rounded-full bg-panel">
-                            <div className="h-full bg-green-500" style={{ width: `${d.conf * 100}%` }} />
+                            <div className="h-full bg-success" style={{ width: `${d.conf * 100}%` }} />
                           </div>
                           {t.num(Math.round(d.conf * 100))}%
                         </div>
@@ -405,7 +457,7 @@ function Compare({ report: r }: { report: ReportDetail }) {
   const h = r.image_height ?? r.stages.original!.height;
   return (
     <div className="space-y-2">
-      <h2 className="font-medium">{t("rv.compare")}</h2>
+      <h2 className="text-xl">{t("rv.compare")}</h2>
       <div className="relative overflow-hidden rounded-xl bg-panel" style={fitBox(w, h)}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={imageUrl(r.stages.original!.public_id, MAIN) ?? ""} alt={t("rv.original")} className="absolute inset-0 h-full w-full object-contain" />
@@ -416,9 +468,9 @@ function Compare({ report: r }: { report: ReportDetail }) {
           className="absolute inset-0 h-full w-full object-contain"
           style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
         />
-        <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white/80" style={{ left: `${pos}%` }} />
-        <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-xs">{t("rv.detected")}</span>
-        <span className="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-xs">{t("rv.original")}</span>
+        <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-accent" style={{ left: `${pos}%` }} />
+        <span className="absolute left-2 top-2 rounded bg-foreground/70 text-background px-1.5 py-0.5 text-xs">{t("rv.detected")}</span>
+        <span className="absolute right-2 top-2 rounded bg-foreground/70 text-background px-1.5 py-0.5 text-xs">{t("rv.original")}</span>
       </div>
       <input
         type="range"
@@ -427,7 +479,7 @@ function Compare({ report: r }: { report: ReportDetail }) {
         value={pos}
         onChange={(e) => setPos(Number(e.target.value))}
         aria-label={t("rv.compareLabel")}
-        className="block accent-[#3b82f6]"
+        className="block accent-[var(--accent)]"
         style={{ ...fitBox(w, h), aspectRatio: undefined }}
       />
     </div>
@@ -442,10 +494,13 @@ function Lightbox({ publicId, title, onClose }: { publicId: string; title: strin
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[2000] flex flex-col bg-black/95" onClick={onClose} role="dialog" aria-label={title}>
+    <div className="fixed inset-0 z-[2000] flex flex-col bg-foreground/95" onClick={onClose} role="dialog" aria-label={title}>
       <div className="flex items-center justify-between p-3 text-sm">
         <span>{title}</span>
-        <button onClick={onClose} className="rounded px-3 py-1 hover:bg-white/10">{t("rv.close")}</button>
+        <button onClick={onClose} className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 hover:bg-background/10">
+          <X className="size-4" aria-hidden />
+          {t("rv.close")}
+        </button>
       </div>
       {/* Full resolution; pinch to zoom on phones */}
       <div className="flex flex-1 items-center justify-center overflow-auto p-2">
@@ -474,7 +529,8 @@ function ShareButton() {
     setTimeout(() => setNote(null), 2000);
   }
   return (
-    <button onClick={share} className="rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-panel">
+    <button onClick={share} className={`${btnSecondary} px-3.5 py-1.5 text-sm`}>
+      <Share2 className="size-4" aria-hidden />
       {note ?? t("common.share")}
     </button>
   );
@@ -501,11 +557,12 @@ function OwnerActions({ id, onDeleted }: { id: string; onDeleted: () => void }) 
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-line p-4 text-sm">
+    <section className="space-y-3 rounded-2xl border border-line p-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">{t("rv.own.title")}</h2>
+        <h2 className="text-lg font-semibold">{t("rv.own.title")}</h2>
         {!open && (
-          <button onClick={() => setOpen(true)} className="rounded-lg border border-line px-3 py-1.5 text-muted hover:bg-panel hover:text-foreground">
+          <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-muted hover:bg-panel hover:text-foreground">
+            <Trash2 className="size-4" aria-hidden />
             {t("rv.own.delete")}
           </button>
         )}
@@ -513,12 +570,12 @@ function OwnerActions({ id, onDeleted }: { id: string; onDeleted: () => void }) 
       {open && (
         <div className="space-y-2">
           <p className="text-muted">{t("rv.own.explain")}</p>
-          {error && <p className="text-red-400">{error}</p>}
+          {error && <p className="text-danger">{error}</p>}
           <div className="flex gap-2">
-            <button onClick={remove} disabled={busy} className="rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-600 disabled:opacity-50">
+            <button onClick={remove} disabled={busy} className="rounded-full bg-danger px-5 py-2.5 font-medium text-white hover:opacity-90 disabled:opacity-50">
               {busy ? t("rv.own.busy") : t("rv.own.go")}
             </button>
-            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-lg border border-line px-4 py-2 hover:bg-panel">
+            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-full border border-line bg-surface px-5 py-2.5 hover:bg-panel">
               {t("common.cancel")}
             </button>
           </div>
@@ -555,8 +612,8 @@ function Facts({ report: r }: { report: ReportDetail }) {
   if (r.model) rows.push([t("rv.f.model"), r.model]);
 
   return (
-    <section className="rounded-xl border border-line bg-surface p-4">
-      <h2 className="mb-2 font-medium">{t("rv.details")}</h2>
+    <section className="rounded-2xl bg-surface p-4">
+      <h2 className="mb-3 text-lg font-semibold">{t("rv.details")}</h2>
       <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[10rem_1fr]">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">

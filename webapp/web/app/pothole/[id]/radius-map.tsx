@@ -15,7 +15,7 @@ export default function RadiusMap({ pothole, reports }: Props) {
   const color = STATUS_STYLE[pothole.status].color;
   const centre = L.divIcon({
     className: "",
-    html: `<div style="width:16px;height:16px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.6)"></div>`,
+    html: `<div style="width:16px;height:16px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 1px 5px rgba(30,34,38,.5)"></div>`,
     iconSize: [16, 16],
     iconAnchor: [8, 8],
   });
@@ -30,7 +30,7 @@ export default function RadiusMap({ pothole, reports }: Props) {
       <Circle
         center={[pothole.lat, pothole.lng]}
         radius={RADIUS_M}
-        pathOptions={{ color: "#3b82f6", weight: 2, fillOpacity: 0.12, dashArray: "4 4" }}
+        pathOptions={{ color: "#1e2226", weight: 2, fillColor: "#f5c400", fillOpacity: 0.18, dashArray: "6 5" }}
       >
         <Tooltip direction="top">{t("map.radius")}</Tooltip>
       </Circle>
@@ -39,7 +39,7 @@ export default function RadiusMap({ pothole, reports }: Props) {
           key={r.id}
           center={[r.lat, r.lng]}
           radius={4}
-          pathOptions={{ color: "#e8eaef", weight: 1, fillColor: "#e8eaef", fillOpacity: 0.9 }}
+          pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#1e2226", fillOpacity: 0.9 }}
         >
           <Tooltip>{dateT(t, r.created_at, { dateStyle: "medium" })}</Tooltip>
         </CircleMarker>

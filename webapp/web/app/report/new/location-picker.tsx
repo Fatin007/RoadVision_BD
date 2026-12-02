@@ -17,7 +17,7 @@ type Props = {
 // A CSS pin instead of Leaflet's default image icon (which breaks with bundlers).
 const pin = L.divIcon({
   className: "",
-  html: '<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;background:#ef4444;border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 2px 6px rgba(0,0,0,.5)"></div>',
+  html: '<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;background:#f5c400;border:3px solid #1e2226;transform:rotate(-45deg);box-shadow:0 2px 6px rgba(0,0,0,.5)"></div>',
   iconSize: [22, 22],
   iconAnchor: [11, 22],
 });
@@ -55,7 +55,7 @@ export default function LocationPicker({ position, accuracy, onChange }: Props) 
         <Circle
           center={[position.lat, position.lng]}
           radius={accuracy}
-          pathOptions={{ color: "#3b82f6", weight: 1, fillOpacity: 0.12 }}
+          pathOptions={{ color: "#1e2226", weight: 1.5, fillColor: "#f5c400", fillOpacity: 0.15 }}
         />
       )}
       {position && (
