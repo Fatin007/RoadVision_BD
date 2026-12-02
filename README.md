@@ -1,31 +1,26 @@
-# RoadVision BD: Pothole Detection with YOLO and Digital Image Processing
+# RoadVision BD
 
-RoadVision BD is a desktop application that finds potholes in road images, videos and live camera feeds. It combines two approaches in one window:
+**Pothole detection with digital image processing and YOLO segmentation, plus a web app that turns a phone photo into a report for the office responsible for that road in Bangladesh.**
 
-- **Classical digital image processing (DIP)**: histogram equalization, Gaussian blur, morphological closing and adaptive thresholding. You can apply each step to an image and see the result next to the original.
-- **Deep learning instance segmentation**: a custom-trained Ultralytics YOLO segmentation model draws a shaded mask, a bounding box and a confidence label on every pothole it finds.
+![The pipeline on one road photo: original, enhancement, restoration, morphology, segmentation and YOLO detection](screenshots/pipeline.gif)
 
-The GUI is built with Tkinter and uses a dark theme. Model loading runs in a background thread, and video and camera frames are processed inside the Tk event loop, so the window stays responsive.
+RoadVision BD has two parts that share one image pipeline:
 
-The same pipeline also powers a **web app** in [`webapp/`](webapp/): people in Bangladesh report potholes from their phones, and each one is mapped and sent to the responsible city corporation or upazila. See [Web app](#web-app).
-
-![Demo](screenshots/demo.gif)
+- **Desktop app** (`main.py`): a Tkinter window that applies four classical digital image processing (DIP) steps to a road image and runs a custom-trained YOLO segmentation model on images, videos and a live webcam.
+- **Web app** (`webapp/`): people take a photo or video on their phone; the server reads its location, runs the same DIP steps and YOLO, puts the pothole on a public map, and assigns it to the responsible city corporation or upazila, which gets a daily email summary.
 
 ---
 
 ## Table of contents
 
-- [Features](#features)
-- [Web app](#web-app)
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
+  - [The DIP pipeline](#the-dip-pipeline)
+  - [YOLO detection](#yolo-detection)
+- [Model and dataset](#model-and-dataset)
+- [Desktop app](#desktop-app)
+- [Web app](#web-app)
 - [Project structure](#project-structure)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Running the app](#running-the-app)
-- [Using the app](#using-the-app)
-- [The detection model](#the-detection-model)
-- [Training your own model](#training-your-own-model)
 - [Module reference](#module-reference)
 - [Customization](#customization)
 - [Troubleshooting](#troubleshooting)
@@ -34,53 +29,266 @@ The same pipeline also powers a **web app** in [`webapp/`](webapp/): people in B
 
 ---
 
-## Features
+## Screenshots
 
-- **Three input sources**: still images, video files and a live webcam.
-- **Supported formats**
-  - Images: `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, `.tiff`, `.webp`
-  - Videos: `.mp4`, `.avi`, `.mov`, `.mkv`
-- **Step-by-step DIP preview**: four processing steps (enhancement, restoration, morphology, segmentation), each shown beside the original.
-- **Pothole segmentation**: semi-transparent red masks, green bounding boxes and per-detection confidence labels (for example `Pothole 87%`).
-- **Live statistics**: pothole count, inference time in milliseconds for images, and a smoothed FPS counter for video and camera streams.
-- **Save results**: export the result panel as PNG or JPEG.
-- **Responsive UI**: the model loads in a background thread, and a status badge in the header shows loading, ready or failed.
-- **High-DPI aware on Windows**: the window scales to the display instead of being bitmap-stretched.
-- **Non-ASCII file paths** work on Windows for both opening and saving (via `np.fromfile`/`cv2.imdecode` and `ndarray.tofile`).
-- **Keyboard shortcuts**: `Ctrl+O` open, `Ctrl+S` save, `Esc` stop a stream.
+### Desktop app screenshots
+
+| Detection | A DIP step (segmentation) |
+| --- | --- |
+| ![Desktop app after running detection: five potholes with red masks and confidence labels](screenshots/desktop-detection.png) | ![Desktop app showing the adaptive threshold result beside the original](screenshots/desktop-segmentation.png) |
+
+### Web app screenshots
+
+| Pothole map | Report with its pipeline |
+| --- | --- |
+| ![Map of Bangladesh with clustered pothole pins and area search](screenshots/web/map.png) | ![Report page with the six stage thumbnails, the detection result and a detections table](screenshots/web/report.png) |
+
+| Pothole page (photos within 20 ft) | Authority page |
+| --- | --- |
+| ![Pothole page with a 20 ft radius map, the responsible authority and nearby photos](screenshots/web/pothole.png) | ![Dhaka South City Corporation page with counts by status and its boundary on a map](screenshots/web/authority.png) |
+
+| On a phone | Dark mode |
+| --- | --- |
+| ![Three phone screens: the map, the report page and a report's pipeline viewer](screenshots/web/phone.png) | ![The map in dark mode](screenshots/web/map-dark.png) |
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    IN["Road photo<br/>(or a video frame)"] --> E["Enhancement<br/>histogram equalization"]
+    IN --> R["Restoration<br/>Gaussian blur 5×5"]
+    IN --> M["Morphology<br/>closing 5×5"]
+    IN --> S["Segmentation<br/>adaptive threshold"]
+    IN --> Y["YOLO segmentation<br/>models/best.pt"]
+    Y --> OUT["Masks, boxes,<br/>confidence, count"]
+```
+
+Each DIP step is a small, stateless function that takes a BGR image and returns a new one. **The steps run independently on the original image**, not on each other's output, so the effect of each technique can be seen on its own. Detection also runs on the original image.
+
+### The DIP pipeline
+
+| | Step | What it does | OpenCV call and parameters |
+| --- | --- | --- | --- |
+| <img src="screenshots/pipeline/1-original.jpg" alt="Original road photo" width="160"> | **Original** | The input photo | |
+| <img src="screenshots/pipeline/2-enhanced.jpg" alt="Histogram-equalized grayscale" width="160"> | **1. Enhancement** | Spreads the grey levels over 0–255 so the dark cavity of a pothole stands out | Grayscale, then `cv2.equalizeHist` |
+| <img src="screenshots/pipeline/3-restored.jpg" alt="Gaussian-blurred photo" width="160"> | **2. Restoration** | Smooths sensor noise and fine gravel texture | `cv2.GaussianBlur`, 5×5 kernel, σ from the kernel size |
+| <img src="screenshots/pipeline/4-morphology.jpg" alt="Grayscale after closing" width="160"> | **3. Morphology** | Fills small dark gaps and thin cracks while large dark regions keep their shape | Grayscale, then `cv2.morphologyEx(MORPH_CLOSE)`, 5×5 kernel of ones |
+| <img src="screenshots/pipeline/5-segmented.jpg" alt="Binary mask from adaptive threshold" width="160"> | **4. Segmentation** | Marks pixels darker than their own neighbourhood, so dark regions are found even under uneven light | Grayscale, then `cv2.adaptiveThreshold`, Gaussian, `THRESH_BINARY_INV`, block 11, C = 2 |
+| <img src="screenshots/pipeline/6-detected.jpg" alt="Potholes detected with masks and boxes" width="160"> | **5. Detection** | Finds each pothole: red mask, green box, confidence | YOLO segmentation, see below |
+
+The maths behind each step:
+
+- **Histogram equalization** maps each grey level `r` through the cumulative distribution: `s = (L − 1) × CDF(r)` with `L = 256`.
+- **Gaussian blur** convolves with `G(x, y) = e^(−(x² + y²) / 2σ²) / 2πσ²`. With σ = 0, OpenCV derives it from the kernel size: `σ = 0.3 × ((5 − 1) / 2 − 1) + 0.8 = 1.1`.
+- **Closing** is dilation followed by erosion: `A • B = (A ⊕ B) ⊖ B`. On a grayscale image that is a local maximum, then a local minimum, which removes dark details smaller than the 5×5 kernel.
+- **Adaptive threshold** computes a threshold per pixel, `T(x, y)` = Gaussian-weighted mean of its 11×11 block − 2, and outputs 255 where `I(x, y) ≤ T` (inverted binary).
+
+The classical steps explain what happens to the pixels, but they have no idea what a pothole is: the segmentation step also marks gravel texture and shadows. Deciding whether a pothole is there is the job of the trained model.
+
+### YOLO detection
+
+`detection/draw.py` does detection in two parts, used by both apps:
+
+1. **`detect(model, frame)`** runs the model and returns one dict per pothole: box, confidence, mask polygon and mask area in pixels.
+2. **`draw(frame, detections)`** fills each mask polygon in red, blends it in at 35% opacity, then draws a green box and a label such as `Pothole 87%`. If a box touches the top of the image, the label moves inside it.
+
+`annotate(model, frame)` combines both and returns `(annotated_image, pothole_count)`. A detection-only model (no masks) also works; only boxes are drawn then.
+
+Inside the network, a YOLO segmentation model has three parts: a **backbone** of convolutions that extracts features at three scales, a **neck** that merges coarse and fine feature maps so small and large potholes are both found, and a **head** that predicts, for each location, a box, a class score and 32 mask coefficients. The coefficients are combined with 32 prototype masks to give each pothole's pixels, and non-maximum suppression removes overlapping boxes.
+
+---
+
+## Model and dataset
+
+| Property | Value |
+| --- | --- |
+| Weights | `models/best.pt` (about 6.8 MB) |
+| Architecture | Ultralytics YOLOv8 segmentation, fine-tuned from COCO-pretrained weights |
+| Task | Instance segmentation |
+| Classes | 1: `Pothole` |
+| Input size | 640 × 640 |
+
+> The weights in the repository were trained with **YOLOv8** segmentation. The training notebook has since been switched to **YOLO26** nano segmentation (`yolo26n-seg.pt`). The code works with either: re-run the notebook and replace `models/best.pt`.
+
+### Dataset
+
+[Pothole Segmentation YOLOv8](https://universe.roboflow.com/farzad/pothole_segmentation_yolov8/dataset/1) from Roboflow Universe, licensed CC BY 4.0. Every pothole is labelled with a polygon mask.
+
+| Split | Images | Image size |
+| --- | --- | --- |
+| Train | 720 | 640 × 640 |
+| Validation | 60 | 640 × 640 |
+
+### Training
+
+Training runs in [PotholeDetection_py.ipynb](PotholeDetection_py.ipynb) on **Google Colab** with a GPU.
+
+```mermaid
+flowchart LR
+    RF["Roboflow dataset<br/>YOLOv8 format"] --> GD["Google Drive<br/>data.yaml, train/, valid/"]
+    GD --> NB["Colab notebook<br/>GPU runtime"]
+    PT["Pretrained<br/>segmentation weights"] --> NB
+    NB --> TR["model.train()<br/>up to 150 epochs"]
+    TR --> BEST["runs/.../weights/best.pt"]
+    BEST --> APP["models/best.pt<br/>desktop app and API"]
+```
+
+1. Download the dataset in YOLOv8 format and upload it to Google Drive, for example to `/content/drive/MyDrive/Pothole_Segmentation_YOLOv8/` (with `data.yaml`, `train/` and `valid/`).
+2. Open the notebook in Colab, choose a GPU runtime and mount Drive. Change `dataset_path` if your copy is elsewhere.
+3. Run all cells. The notebook installs `ultralytics>=8.4.0`, checks image counts and sizes, shows 15 random training images, trains, and prints the path of the best weights.
+4. Copy that `best.pt` to `models/best.pt`.
+
+| Parameter | Value | Meaning |
+| --- | --- | --- |
+| `epochs` | 150 | Maximum number of epochs |
+| `patience` | 15 | Stop early after 15 epochs without improvement |
+| `imgsz` | 640 | Input image size |
+| `batch` | 16 | Images per batch |
+| `optimizer` | `auto` | Chosen by Ultralytics |
+| `lr0` / `lrf` | 0.0001 / 0.01 | Initial learning rate, and the final rate as a fraction of it |
+| `dropout` | 0.25 | Dropout regularization |
+| `device` | 0 | First CUDA GPU |
+| `seed` | 42 | Reproducible runs |
+
+Training output (`runs/`) is ignored by git.
+
+---
+
+## Desktop app
+
+### Features
+
+- **Three inputs**: still images (`.jpg .jpeg .png .bmp .tif .tiff .webp`), videos (`.mp4 .avi .mov .mkv`) and a live webcam.
+- **Step-by-step preview**: each DIP step shown beside the original.
+- **Live statistics**: pothole count, inference time for images, smoothed FPS for video and camera.
+- **Save results** as PNG or JPEG.
+- **Stays responsive**: the model loads in a background thread, and video frames are processed one per tick inside the Tk event loop.
+- **Windows-friendly**: high-DPI aware, and file paths with non-ASCII characters open and save correctly.
+
+### Requirements
+
+- Python 3.10 or newer (3.8+ works).
+- Tkinter, included with the standard Python installers on Windows and macOS. On Debian/Ubuntu: `sudo apt install python3-tk`.
+- The packages in [requirements.txt](requirements.txt): `opencv-python`, `numpy`, `matplotlib`, `ultralytics>=8.4.0`, `torch`, `torchvision`, `pillow`.
+- Optional: an NVIDIA GPU with CUDA for faster inference, and a webcam for live mode.
+
+### Install and run
+
+```bash
+git clone https://github.com/Fatin007/RoadVision_BD.git
+cd RoadVision_BD
+
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # macOS / Linux
+
+pip install -r requirements.txt
+python main.py
+```
+
+> **GPU users:** `pip install torch` may install a CPU-only build. Install PyTorch first with the command for your system from [pytorch.org](https://pytorch.org/get-started/locally/), then the requirements.
+
+The window opens at once. The badge in the top-right corner shows **Loading model…** and then **Model ready · best.pt · segment**. If loading fails it turns red and a dialog explains why; the DIP steps still work without the model.
+
+### Using it
+
+1. **Open image or video** (`Ctrl+O`). The sidebar shows the file name and resolution (and duration for videos).
+2. For an image, click **Enhancement**, **Restoration**, **Morphology** or **Segmentation** to see that step in the right-hand panel.
+3. Click **Detect potholes**. For a video the button reads **Run detection on video** and plays the annotated frames with a live count and FPS.
+4. **Live camera** runs detection on webcam `0`. **Stop** or `Esc` ends a video or camera stream.
+5. **Save result** (`Ctrl+S`) writes the right-hand panel to disk.
+
+Buttons are enabled only when they make sense:
+
+| Control | Enabled when |
+| --- | --- |
+| Processing steps | An image is loaded and no stream is running |
+| Detect potholes / Run detection on video | The model is ready, a file is loaded, no stream is running |
+| Live camera | The model is ready and no stream is running |
+| Stop | A video or camera stream is running |
+| Save result | The result panel has an image and no stream is running |
 
 ---
 
 ## Web app
 
-`webapp/` is a website for reporting potholes in Bangladesh, built on the same `processing/` and `detection/` code as the desktop app. It currently runs on your own computer (with free cloud services for the database, images and email); phones reach it through a Cloudflare tunnel.
+`webapp/` is a website for reporting potholes in Bangladesh. It currently runs on your own computer with free cloud services for the database, images and email; phones reach it through a Cloudflare tunnel.
 
-**What it does**
+### What it does
 
-- **Report** with a photo or a short video (up to 60 s) from the phone camera, or by uploading one. The location comes from the photo's or video's GPS, the phone's GPS, or a pin on the map.
-- The server runs the **four DIP steps and YOLO** on the photo (or the best video frame) and stores all six stage images in Cloudinary. Reports within **20 ft** of each other are grouped into one pothole.
-- A **map** of all potholes with area search (divisions, districts, upazilas, city corporations), a page per pothole with every photo taken within 20 ft, and a **step-by-step pipeline viewer** for each report.
-- Each pothole is assigned to the **responsible authority** (city corporation, cantonment board or upazila), which gets one **daily email summary** of new potholes (test inbox only until contacts are verified).
-- **English and Bangla**, installable as an app (PWA), daily upload limit, admin moderation, self-service deletion of reports and accounts, and a feedback form.
+- **Report** with a photo or a video of up to 60 s, taken with the phone camera or uploaded. Sign-in is by an email link.
+- **Location** comes from the photo's EXIF GPS, the video's metadata, the phone's GPS, or a pin dropped on the map. The accuracy is stored and shown.
+- **Processing**: the server runs the four DIP steps and YOLO on the photo, or on the video frame with the most confident detection (one frame per second, 30 at most). All six stage images are stored in Cloudinary; videos are never stored.
+- **Grouping**: reports within **20 ft (6.1 m)** of each other become one pothole.
+- **Map and pages**: a map of all potholes coloured by status, with search by division, district, upazila or city corporation; a page per pothole with every photo within 20 ft; a step-by-step pipeline viewer per report; a page per authority.
+- **Responsible authority**: the smallest boundary containing the point wins: city corporation or cantonment board before upazila. The database holds 557 authorities (12 city corporations, 1 cantonment board, 544 upazilas).
+- **Daily email summary** per authority for potholes reported by at least 2 people, or once with confidence ≥ 0.6. Until contacts are verified, every summary goes to a test inbox (`NOTIFY_LIVE=false`).
+- **Also**: English and Bangla, light and dark mode, installable as an app, 20 reports per person per day, admin moderation, self-service deletion of reports and accounts, a feedback form.
+
+### Architecture
 
 ```mermaid
 flowchart LR
-    P["Phone browser<br/>Next.js website"] -- "/api (upload)" --> A["FastAPI<br/>EXIF / ffmpeg + DIP + YOLO"]
-    P -- "map, search, reports (RPC)" --> D[("Supabase<br/>Postgres + PostGIS + Auth")]
+    P["Phone browser<br/>Next.js website"] -- "upload (/api)" --> A["Processing API<br/>FastAPI: EXIF / ffmpeg,<br/>4 DIP steps, YOLO"]
     A -- "6 stage images" --> C[("Cloudinary")]
-    A -- "reports, potholes" --> D
+    A -- "reports, potholes" --> D[("Supabase<br/>Postgres + PostGIS + Auth")]
+    P -- "map, search, reports" --> D
     P -- "images" --> C
     A -- "daily summary" --> R["Resend email"] --> G["City corporation /<br/>upazila"]
 ```
 
+Uploads go through the API, which holds the secret keys. Browsing reads Supabase and Cloudinary directly, so the map works even while the API is busy. The API processes uploads one at a time on a single worker thread and returns `202` at once; the page shows progress until the report is done.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Web as Website
+    participant API
+    participant DB as Supabase
+    participant CL as Cloudinary
+
+    User->>Web: take photo or video
+    Web->>Web: read EXIF GPS, else phone GPS, else map pin
+    Web->>API: POST /reports (file, location)
+    API->>DB: create report (processing)
+    API-->>Web: 202 + report id
+    API->>API: DIP steps + YOLO (best frame for videos)
+    API->>CL: upload 6 stage images
+    API->>DB: group into a pothole within 6.1 m, assign authority, mark done
+    Web->>API: poll GET /reports/{id}
+    Web-->>User: result and pipeline viewer
+```
+
+### Built with
+
 | Part | Folder | Built with |
-|---|---|---|
-| Website | [`webapp/web`](webapp/web) | Next.js 16, React 19, Tailwind CSS 4, Leaflet + OpenStreetMap |
-| Processing API | [`webapp/server`](webapp/server) | FastAPI, OpenCV, Ultralytics YOLO, ffmpeg |
+| --- | --- | --- |
+| Website | [`webapp/web`](webapp/web) | Next.js 16, React 19, Tailwind CSS 4, Leaflet + OpenStreetMap, lucide icons |
+| Processing API | [`webapp/server`](webapp/server) | FastAPI, OpenCV, Ultralytics YOLO, ffmpeg / ffprobe |
 | Database | [`webapp/db`](webapp/db) | Supabase Postgres + PostGIS, row-level security, BBS boundaries from geoBoundaries |
 | Scripts | [`webapp/scripts`](webapp/scripts) | migrations, boundary import, daily digest, admins, usage, feedback |
 
-**Run it locally** (full guide: [webapp/docs/SETUP.md](webapp/docs/SETUP.md)):
+### API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /reports` | Upload a photo or video; processed in the background |
+| `GET /reports/{id}` | Status and results of a report |
+| `POST /reports/{id}/reject` | Admins: hide a report and delete its images |
+| `DELETE /reports/{id}` | Delete one of your own reports |
+| `GET /me/quota` | Reports you can still send today |
+| `DELETE /me` | Delete your account and everything you reported |
+| `POST /feedback` | Send feedback (sign-in optional) |
+| `GET /health` | Model, database, storage and video status |
+| `POST /jobs/digest` | Send the daily summaries (needs `X-Digest-Secret`) |
+
+Interactive docs are at <http://localhost:7860/docs> while the API runs.
+
+### Run it locally
+
+You need accounts on Supabase, Cloudinary and Resend (all free), with keys in `webapp/server/.env` and `webapp/web/.env.local`. Both files are ignored by git. The full guide is [webapp/docs/SETUP.md](webapp/docs/SETUP.md).
 
 ```bash
 pip install -r webapp/server/requirements.txt
@@ -90,6 +298,8 @@ python webapp/run_api.py                         # API on http://127.0.0.1:7860
 cd webapp/web && npm install && npm run dev      # website on http://localhost:3000
 ```
 
+Run the API tests (104 of them) with `python -m pytest webapp/server/tests`.
+
 - Setup, keys and troubleshooting: [webapp/docs/SETUP.md](webapp/docs/SETUP.md)
 - Running a beta test with real people: [webapp/docs/BETA.md](webapp/docs/BETA.md)
 - Plan and sprint history: [plan.md](plan.md)
@@ -97,474 +307,83 @@ cd webapp/web && npm install && npm run dev      # website on http://localhost:3
 
 ---
 
-## Screenshots
-
-| GUI | Detection result |
-| --- | --- |
-| ![GUI](screenshots/gui.png) | ![Detected potholes](screenshots/detected-potholes.png) |
-
-### DIP pipeline stages
-
-| Enhancement (histogram equalization) | Restoration (Gaussian blur) |
-| --- | --- |
-| ![Enhanced](screenshots/enhanced.png) | ![Restored](screenshots/restored.png) |
-
-| Morphology (closing) | Segmentation (adaptive threshold) |
-| --- | --- |
-| ![Morphology](screenshots/morphology.png) | ![Segmented](screenshots/segmented.png) |
-
----
-
-## How it works
-
-```mermaid
-flowchart TD
-    subgraph Input
-        IMG["Image file"]
-        VID["Video file"]
-        CAM["Webcam (index 0)"]
-    end
-
-    FH["utils/file_handler.py<br/>upload_file()<br/>format check + Unicode-safe decode"]
-    VC["cv2.VideoCapture<br/>(detection/stream.py)"]
-
-    IMG --> FH
-    VID --> FH
-    FH -- "video path" --> VC
-    CAM --> VC
-
-    FH -- "BGR image" --> CHOICE{"User action"}
-    VC -- "BGR frame, one per tick" --> ANN
-
-    CHOICE -- "Processing step" --> DIP
-    CHOICE -- "Detect potholes" --> ANN
-
-    subgraph DIP["processing/ (classical DIP)"]
-        E["enhance()<br/>histogram equalization"]
-        R["restore()<br/>Gaussian blur 5×5"]
-        M["apply_morphology()<br/>closing 5×5"]
-        S["segment()<br/>adaptive threshold"]
-    end
-
-    subgraph ANN["detection/draw.py · annotate()"]
-        Y["YOLO inference<br/>(models/best.pt)"]
-        MK["Mask overlay, 35% red"]
-        BX["Boxes + confidence labels"]
-        Y --> MK --> BX
-    end
-
-    DIP -- "processed image" --> GUI
-    ANN -- "annotated frame + count" --> GUI
-
-    GUI["gui/app.py · PotholeDetectionApp<br/>Original | Result panels<br/>status bar, FPS, save"]
-```
-
-### 1. Digital image processing steps
-
-Each step is a small, stateless function that takes a BGR image and returns a new image. The GUI only offers them for still images.
-
-| Step | Function | Operation | Parameters | Output |
-| --- | --- | --- | --- | --- |
-| Enhancement | `processing.enhancement.enhance` | Grayscale conversion, then `cv2.equalizeHist` | none | Grayscale with stretched contrast, so dark pothole regions stand out |
-| Restoration | `processing.restoration.restore` | `cv2.GaussianBlur` | 5×5 kernel, σ chosen automatically | Colour image with sensor noise and fine texture smoothed out |
-| Morphology | `processing.morphology.apply_morphology` | Grayscale, then `cv2.morphologyEx(MORPH_CLOSE)` | 5×5 square kernel of ones | Grayscale with small dark gaps and cracks filled in |
-| Segmentation | `processing.segmentation.segment` | Grayscale, then `cv2.adaptiveThreshold` | Gaussian method, `THRESH_BINARY_INV`, block size 11, C = 2 | Binary mask where locally dark regions (possible potholes) are white |
-
-The steps are independent: each one runs on the **original** image, not on the output of the previous step. This makes it easy to compare what each technique does on its own.
-
-### 2. YOLO detection
-
-`detection/draw.py::annotate(model, frame)`:
-
-1. Runs the YOLO model on the BGR frame (`model(frame, verbose=False)`).
-2. If the model returns segmentation masks, fills each mask polygon in red on an overlay and blends it into the frame at 35 % opacity.
-3. Draws a green bounding box for every detection, plus a filled label with the confidence. If the box touches the top of the image, the label moves inside the box.
-4. Returns `(annotated_frame, pothole_count)`.
-
-A detection-only model (no masks) also works: the mask step is skipped and only boxes are drawn.
-
-### 3. Streaming video and camera
-
-`detection/stream.py::Stream` wraps `cv2.VideoCapture`. Instead of a blocking loop, it schedules one frame at a time with `root.after(...)`. Each tick it:
-
-1. reads a frame,
-2. runs `annotate` on it,
-3. hands the raw and annotated frames to the GUI, which updates both panels and the FPS counter (an exponential moving average, `0.9·old + 0.1·new`),
-4. schedules the next tick.
-
-The stream stops at the end of the video, when you press **Stop** or `Esc`, or when the window closes. The capture device is always released.
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant App as PotholeDetectionApp
-    participant Stream
-    participant Cap as cv2.VideoCapture
-    participant Draw as annotate()
-    participant Tk as Tk event loop
-
-    User->>App: Run detection on video / Live camera
-    App->>Stream: Stream(root, source, process, on_frame, on_done)
-    App->>Stream: start()
-    Stream->>Cap: open source
-    alt source cannot be opened
-        Stream-->>App: False
-        App-->>User: "Could not open ..." dialog
-    else opened
-        Stream->>Tk: after(0, _step)
-        loop every tick while running
-            Tk->>Stream: _step()
-            Stream->>Cap: read()
-            alt frame read
-                Stream->>Draw: process(frame)
-                Draw-->>Stream: annotated frame, count
-                Stream->>App: on_frame(frame, output, count)
-                App->>App: update panels, count, FPS
-                Stream->>Tk: after(1, _step)
-            else end of video
-                Stream->>Stream: stop()
-            end
-        end
-    end
-    User->>App: Stop / Esc / close window
-    App->>Stream: stop()
-    Stream->>Cap: release()
-    Stream->>App: on_done()
-    App->>App: re-enable controls
-```
-
----
-
 ## Project structure
 
-```
+```text
 RoadVision_BD/
-├── main.py                     # Entry point: sets Windows DPI awareness, starts the Tk app
-├── __init__.py
-├── requirements.txt            # Python dependencies
-├── PotholeDetection_py.ipynb   # Google Colab notebook for training the YOLO model
+├── main.py                     # Desktop app entry point (DPI awareness, starts the Tk app)
+├── requirements.txt            # Desktop app dependencies
+├── PotholeDetection_py.ipynb   # Colab notebook for training the model
+├── plan.md                     # Web app plan and sprint history
 │
-├── gui/
-│   └── app.py                  # PotholeDetectionApp (window, sidebar, panels, actions) and ImagePanel
+├── gui/app.py                  # Desktop window: sidebar, image panels, status bar
+├── processing/                 # The four DIP steps (shared by both apps)
+│   ├── enhancement.py          #   enhance(): histogram equalization
+│   ├── restoration.py          #   restore(): 5×5 Gaussian blur
+│   ├── morphology.py           #   apply_morphology(): 5×5 closing
+│   └── segmentation.py         #   segment(): adaptive threshold
+├── detection/                  # YOLO (shared by both apps)
+│   ├── model.py                #   MODEL_PATH, load_model()
+│   ├── draw.py                 #   detect(), draw(), annotate()
+│   └── stream.py               #   Stream: non-blocking video / camera reader for Tk
+├── utils/file_handler.py       # File dialog, format check, Unicode-safe reading
+├── models/best.pt              # Trained segmentation weights
+├── screenshots/                # Images used in this README
 │
-├── processing/                 # Classical DIP steps (pure functions, BGR in, image out)
-│   ├── enhancement.py          # enhance(): histogram equalization
-│   ├── restoration.py          # restore(): 5×5 Gaussian blur
-│   ├── morphology.py           # apply_morphology(): 5×5 morphological closing
-│   └── segmentation.py         # segment(): adaptive Gaussian threshold
-│
-├── detection/
-│   ├── model.py                # MODEL_PATH and load_model()
-│   ├── draw.py                 # annotate(): inference + mask/box/label drawing
-│   └── stream.py               # Stream: non-blocking video/camera reader for Tk
-│
-├── utils/
-│   └── file_handler.py         # upload_file(): file dialog, extension routing, Unicode-safe reading
-│
-├── models/
-│   └── best.pt                 # Trained pothole segmentation weights (~6.8 MB)
-│
-├── screenshots/                # Images and GIF used in this README
-│
-└── webapp/                     # The web app (see "Web app" above)
+└── webapp/
     ├── run_api.py              # Starts the processing API
     ├── server/                 # FastAPI app (app/), tests (tests/), requirements
     ├── web/                    # Next.js website
-    ├── db/                     # SQL migrations and seed data
+    ├── db/                     # SQL migrations (001–007) and seed data
     ├── scripts/                # migrate, import_boundaries, run_digest, make_admin, usage, feedback, ...
     ├── docs/                   # SETUP.md, BETA.md
     └── deploy/                 # Parked: files for running it on a server later
 ```
 
-### Module dependencies
-
-```mermaid
-flowchart LR
-    main["main.py"] --> app["gui/app.py"]
-
-    app --> fh["utils/file_handler.py"]
-    app --> model["detection/model.py"]
-    app --> draw["detection/draw.py"]
-    app --> stream["detection/stream.py"]
-    app --> enh["processing/enhancement.py"]
-    app --> res["processing/restoration.py"]
-    app --> mor["processing/morphology.py"]
-    app --> seg["processing/segmentation.py"]
-
-    model --> weights[("models/best.pt")]
-    model -.-> ultra(["ultralytics"])
-    draw -.-> cv(["OpenCV"])
-    stream -.-> cv
-    fh -.-> cv
-    app -.-> tk(["Tkinter + Pillow"])
-```
-
----
-
-## Requirements
-
-- **Python 3.8 or newer** (3.10+ recommended)
-- **Tkinter**, which ships with the standard Python installers on Windows and macOS. On Debian/Ubuntu install it with `sudo apt install python3-tk`.
-- Python packages from [requirements.txt](requirements.txt):
-
-  | Package | Purpose |
-  | --- | --- |
-  | `opencv-python` | Image I/O, DIP operations, video capture, drawing |
-  | `numpy` | Array handling |
-  | `matplotlib` | Plotting (used by Ultralytics and the notebook) |
-  | `ultralytics>=8.4.0` | YOLO model loading and inference (8.4+ is needed for YOLO26) |
-  | `torch`, `torchvision` | Deep learning backend for Ultralytics |
-  | `pillow` | Converting frames for display in Tkinter (`ImageTk`) |
-
-- Optional: an NVIDIA GPU with CUDA for faster inference. The app runs on CPU as well; video and camera FPS will just be lower.
-- Optional: a webcam for the live camera mode (the app uses device index `0`).
-
----
-
-## Installation
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/Fatin007/RoadVision_BD.git
-cd RoadVision_BD
-
-# 2. Create and activate a virtual environment (recommended)
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
-
-# 3. Install dependencies
-pip install -r requirements.txt
-```
-
-> **GPU users:** `pip install torch` may install a CPU-only build. For CUDA support, install PyTorch first using the command for your system from [pytorch.org](https://pytorch.org/get-started/locally/), then run `pip install -r requirements.txt`.
-
-Make sure the trained weights are at `models/best.pt`. They are included in the repository.
-
----
-
-## Running the app
-
-From the project root:
-
-```bash
-python main.py
-```
-
-The window opens right away. The badge in the top-right corner shows **Loading model…** (amber) while the weights load in the background, then **Model ready · best.pt · segment** (green). If loading fails, the badge turns red and an error dialog explains why. The image processing steps still work without the model.
-
-The model path is resolved relative to the project folder, so you can launch `main.py` from any working directory.
-
-```mermaid
-sequenceDiagram
-    participant Main as main.py
-    participant App as PotholeDetectionApp
-    participant Worker as Background thread
-    participant Model as detection/model.py
-
-    Main->>App: PotholeDetectionApp(root)
-    App->>App: build header, sidebar, panels, status bar
-    App->>Worker: start thread
-    Worker->>Model: load_model()
-    App->>App: badge shows "Loading model…"
-    loop every 150 ms until a result arrives
-        App->>App: _poll_model()
-    end
-    alt weights found and loaded
-        Model-->>Worker: YOLO instance
-        App->>App: badge green, enable detection buttons
-    else missing file or load error
-        Model-->>Worker: exception
-        App->>App: badge red, show error dialog
-    end
-```
-
----
-
-## Using the app
-
-The window has three areas:
-
-- **Sidebar (left)**: source, image processing and detection controls.
-- **Panels (centre)**: *Original* on the left and *Result* on the right. Images scale to fit and keep their aspect ratio.
-- **Status bar (bottom)**: the current action on the left, counts, timing and FPS on the right.
-
-### Analyse an image
-
-1. Click **Open image or video** (`Ctrl+O`) and pick an image. It appears in the *Original* panel, and the sidebar card shows its name and resolution.
-2. Click **Enhancement**, **Restoration**, **Morphology** or **Segmentation** to see that step in the *Result* panel. The active step is shown in bold.
-3. Click **Detect potholes** to run the YOLO model. The result shows masks, boxes and confidence scores, and the status bar shows the pothole count and inference time.
-4. Click **Save result** (`Ctrl+S`) to export the *Result* panel as PNG or JPEG.
-
-### Analyse a video
-
-1. Open a video file. The *Original* panel shows its first frame, and the sidebar shows resolution and duration.
-2. Click **Run detection on video**. Frames play in both panels with a live pothole count and FPS.
-3. Press **Stop** or `Esc` to stop early. Playback also stops at the end of the file.
-
-The DIP steps are disabled for videos; they apply to still images only.
-
-### Live camera
-
-Click **Live camera** to run detection on webcam `0`. Press **Stop** or `Esc` to end it.
-
-### Button availability
-
-Buttons are enabled only when they make sense:
-
-| Control | Enabled when |
-| --- | --- |
-| Processing steps | An image is loaded and no stream is running |
-| Detect potholes / Run detection on video | Model is ready, an image or video is loaded, no stream running |
-| Live camera | Model is ready and no stream is running |
-| Stop | A video or camera stream is running |
-| Save result | The result panel has an image and no stream is running |
-
-```mermaid
-stateDiagram-v2
-    [*] --> NoFile: app starts
-    NoFile --> ImageLoaded: open image
-    NoFile --> VideoLoaded: open video
-    NoFile --> Streaming: Live camera
-
-    ImageLoaded --> ImageLoaded: processing step / detect
-    ImageLoaded --> VideoLoaded: open video
-    ImageLoaded --> Streaming: Live camera
-
-    VideoLoaded --> ImageLoaded: open image
-    VideoLoaded --> Streaming: Run detection on video / Live camera
-
-    Streaming --> ImageLoaded: Stop / Esc / end of stream (image loaded)
-    Streaming --> VideoLoaded: Stop / Esc / end of video (video loaded)
-    Streaming --> NoFile: Stop / Esc (camera, nothing loaded)
-
-    note right of Streaming
-        Only Stop is enabled.
-        Steps, Detect, Camera and Save are disabled.
-    end note
-```
-
----
-
-## The detection model
-
-| Property | Value |
-| --- | --- |
-| File | `models/best.pt` |
-| Task | Instance segmentation (`segment`) |
-| Classes | 1: `Pothole` |
-| Framework | Ultralytics YOLO |
-| Input size used in training | 640 × 640 |
-
-> **Note:** the `best.pt` currently in the repository was trained with **YOLOv8** segmentation. The training notebook has since been updated to **YOLO26** (`yolo26n-seg`). The app code works with either: re-run the notebook and replace `models/best.pt` to switch to a YOLO26 model.
-
-### Dataset
-
-The model is trained on the [Pothole Segmentation YOLOv8 dataset](https://universe.roboflow.com/farzad/pothole_segmentation_yolov8/dataset/1) from Roboflow Universe (licence: CC BY 4.0).
-
-| Split | Images | Image size |
-| --- | --- | --- |
-| Train | 720 | 640 × 640 |
-| Validation | 60 | 640 × 640 |
-
----
-
-## Training your own model
-
-Training is done in [PotholeDetection_py.ipynb](PotholeDetection_py.ipynb), which is designed for **Google Colab** with a GPU runtime.
-
-1. Download the dataset in YOLOv8 format from Roboflow and upload it to Google Drive, for example at `/content/drive/MyDrive/Pothole_Segmentation_YOLOv8/` (it must contain `data.yaml`, `train/` and `valid/`).
-2. Open the notebook in Colab, select a GPU runtime and mount Google Drive.
-3. Update `dataset_path` in the notebook if your dataset is elsewhere.
-4. Run all cells. The notebook:
-   - installs `ultralytics>=8.4.0`,
-   - loads the pre-trained `yolo26n-seg.pt` (nano segmentation) checkpoint,
-   - prints the dataset config and checks image counts and sizes,
-   - shows 15 random training images,
-   - trains the model,
-   - prints the path to the best weights.
-5. Download that `best.pt` and copy it to `models/best.pt` in this project.
-
-```mermaid
-flowchart LR
-    RF["Roboflow dataset<br/>YOLOv8 format"] --> GD["Google Drive<br/>data.yaml, train/, valid/"]
-    GD --> NB["Colab notebook<br/>GPU runtime"]
-    PT["yolo26n-seg.pt<br/>pre-trained"] --> NB
-    NB --> CHK["Inspect dataset<br/>counts, sizes, samples"]
-    CHK --> TR["model.train()<br/>150 epochs, early stop"]
-    TR --> BEST["runs/.../weights/best.pt"]
-    BEST --> APP["Copy to models/best.pt"]
-    APP --> RUN["python main.py"]
-```
-
-### Training hyperparameters
-
-| Parameter | Value | Meaning |
-| --- | --- | --- |
-| `epochs` | 150 | Maximum number of training epochs |
-| `imgsz` | 640 | Input image size |
-| `patience` | 15 | Early stopping after 15 epochs without improvement |
-| `batch` | 16 | Batch size |
-| `optimizer` | `auto` | Ultralytics picks the optimizer |
-| `lr0` | 0.0001 | Initial learning rate |
-| `lrf` | 0.01 | Final learning rate factor (`lr0 × lrf`) |
-| `dropout` | 0.25 | Dropout regularization |
-| `device` | 0 | First CUDA GPU |
-| `seed` | 42 | Random seed for reproducibility |
-
-Training output (`runs/`) is ignored by git.
-
 ---
 
 ## Module reference
 
-### `main.py`
-Enables per-monitor DPI awareness on Windows (`SetProcessDpiAwareness(1)`), creates the Tk root and starts `PotholeDetectionApp`.
+### Shared pipeline
 
-### `gui/app.py`
-- **`C`**: the dark theme colour palette.
-- **`PROCESSING_STEPS`**: a list of `(name, description, function)` tuples. Sidebar buttons are generated from this list.
-- **`ImagePanel(tk.Frame)`**: a titled canvas that shows an OpenCV image (BGR or grayscale) scaled to fit. It uses `INTER_AREA` when shrinking and `INTER_LINEAR` when enlarging, and re-renders on resize.
-- **`PotholeDetectionApp`**: builds the header, sidebar, panels and status bar. Main methods:
-  - `open_file()`: loads an image or reads the first frame and metadata of a video.
-  - `show_step(name, desc, fn)`: applies one DIP step to the loaded image.
-  - `detect()`: runs detection on the image, or starts a video stream.
-  - `start_camera()` / `stop_stream()`: control live streams.
-  - `save_result()`: writes the result panel to disk.
-  - `_load_model_async()` / `_poll_model()`: load the model in a thread and poll for it from the Tk loop.
-  - `_refresh_controls()`: enables and disables buttons based on the current state.
+- **`processing/`**: `enhance(image)`, `restore(image)`, `apply_morphology(image)`, `segment(image)`. Each takes a BGR image and returns a processed image.
+- **`detection/model.py`**: `MODEL_PATH` (`<project>/models/best.pt`) and `load_model()`, which raises `FileNotFoundError` with instructions if the weights are missing.
+- **`detection/draw.py`**: `detect()`, `draw()` and `annotate()`, plus the constants `BOX_COLOR`, `MASK_COLOR` and `MASK_ALPHA = 0.35`.
 
-### `detection/model.py`
-- **`MODEL_PATH`**: `<project root>/models/best.pt`.
-- **`load_model()`**: returns a `ultralytics.YOLO` instance, or raises `FileNotFoundError` with instructions if the weights are missing.
+### Desktop app modules
 
-### `detection/draw.py`
-- **`annotate(model, frame) -> (image, count)`**: runs inference and draws the results.
-- Constants: `BOX_COLOR` (green), `MASK_COLOR` (red), `MASK_ALPHA = 0.35`.
+- **`main.py`**: enables per-monitor DPI awareness on Windows and starts `PotholeDetectionApp`.
+- **`gui/app.py`**: `PROCESSING_STEPS` (the sidebar buttons are generated from it), `ImagePanel` (a canvas that scales an OpenCV image to fit) and `PotholeDetectionApp` (`open_file`, `show_step`, `detect`, `start_camera`, `stop_stream`, `save_result`).
+- **`detection/stream.py`**: `Stream(root, source, process, on_frame, on_done)` reads one frame per Tk tick from a file or camera and always releases the capture.
+- **`utils/file_handler.py`**: `upload_file()` returns `(path, type, image)`; `IMAGE_EXTS` and `VIDEO_EXTS` list the accepted formats.
 
-### `detection/stream.py`
-- **`Stream(root, source, process, on_frame, on_done=None)`**: `source` is a file path or camera index. `start()` returns `False` if the source cannot be opened. `stop()` releases the capture and calls `on_done` once.
+### Processing API (`webapp/server/app/`)
 
-### `processing/`
-`enhance(image)`, `restore(image)`, `apply_morphology(image)`, `segment(image)`. Each takes a BGR image and returns a processed image; see [How it works](#1-digital-image-processing-steps).
-
-### `utils/file_handler.py`
-- **`upload_file() -> (path, type, image)`**: opens a file dialog. `type` is `"image"`, `"video"` or `None`. `image` is the decoded BGR array for images and `None` for videos.
-- `IMAGE_EXTS` / `VIDEO_EXTS`: the accepted extensions.
+| Module | Role |
+| --- | --- |
+| `main.py` | Routes, background worker, JSON error handler |
+| `pipeline.py` | Runs the four DIP steps and YOLO; picks the best video frame |
+| `location.py` | EXIF GPS and capture time; Bangladesh bounds check |
+| `video.py` | ffprobe / ffmpeg: duration, GPS, capture time, sampled frames |
+| `media.py` | Decoding uploads, encoding JPEGs |
+| `storage.py` | Cloudinary storage of stage images (in-memory in tests) |
+| `db.py` | All database writes: reports, grouping, authority lookup, limits |
+| `auth.py` | Checks Supabase login tokens |
+| `notify.py` | Daily digest emails through Resend |
+| `logs.py` | key=value or JSON logs with an `X-Request-ID` per request |
+| `settings.py` | Settings from environment variables |
 
 ---
 
 ## Customization
 
-- **Use different weights**: replace `models/best.pt`, or change `MODEL_PATH` in [detection/model.py](detection/model.py).
-- **Change colours or mask opacity**: edit `BOX_COLOR`, `MASK_COLOR` and `MASK_ALPHA` in [detection/draw.py](detection/draw.py). Colours are in BGR order.
-- **Add a processing step**: write a function that takes a BGR image and returns an image, then add a `(name, description, function)` entry to `PROCESSING_STEPS` in [gui/app.py](gui/app.py). The sidebar button is created automatically.
-- **Tune DIP parameters**: kernel sizes, block size and the constant `C` are set directly in the functions in [processing/](processing/).
-- **Use another camera**: change the `0` in `start_camera()` in [gui/app.py](gui/app.py) to another device index or a stream URL (for example an RTSP address).
-- **Support more file types**: extend `IMAGE_EXTS` or `VIDEO_EXTS` in [utils/file_handler.py](utils/file_handler.py).
-- **Filter by confidence**: pass `conf=` to the model call in `annotate`, for example `model(frame, conf=0.4, verbose=False)`.
+- **Other weights**: replace `models/best.pt`, or change `MODEL_PATH` in [detection/model.py](detection/model.py).
+- **Colours and mask opacity**: `BOX_COLOR`, `MASK_COLOR` and `MASK_ALPHA` in [detection/draw.py](detection/draw.py) (BGR order).
+- **DIP parameters**: kernel sizes, block size and `C` are set in the functions in [processing/](processing/).
+- **A new desktop processing step**: write a function that takes and returns an image, and add a `(name, description, function)` entry to `PROCESSING_STEPS` in [gui/app.py](gui/app.py).
+- **Another camera**: change the `0` in `start_camera()` in [gui/app.py](gui/app.py) to another index or a stream URL.
+- **Confidence filter**: pass `conf=` to the model call in `detect()`, for example `model(frame, conf=0.4, verbose=False)`.
+- **Web app limits**: `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_VIDEO_SECONDS`, `MAX_IMAGE_SIDE` and `DAILY_REPORT_LIMIT` in `webapp/server/.env`.
 
 ---
 
@@ -572,31 +391,33 @@ Enables per-monitor DPI awareness on Windows (`SetProcessDpiAwareness(1)`), crea
 
 | Problem | Cause and fix |
 | --- | --- |
-| "No trained weights at …/models/best.pt" | The weights file is missing. Train with the notebook or restore `models/best.pt` from the repository. |
-| Badge says *Model failed to load* | Usually a version mismatch. YOLO26 weights need `ultralytics>=8.4.0`; run `pip install -U ultralytics`. |
-| `ModuleNotFoundError: No module named 'tkinter'` | Install Tk support, for example `sudo apt install python3-tk` on Debian/Ubuntu. |
-| "Could not open the camera" | No webcam at index 0, or another application is using it. Close other apps or change the index. |
-| "Could not read <video>" / "Could not open <video>" | OpenCV cannot decode the file. Re-encode it to H.264 MP4 (for example with `ffmpeg`). |
-| Low FPS on video or camera | Inference is running on CPU. Install a CUDA build of PyTorch, or use a smaller input resolution. |
-| Processing step buttons are greyed out | They only work on still images, and are disabled while a stream is running. |
-| Blurry UI on Windows | DPI awareness is set at startup; if it still looks blurry, check *Display scaling* in Windows settings and restart the app. |
+| "No trained weights at …/models/best.pt" | The weights file is missing. Restore it from the repository or train with the notebook. |
+| Badge says *Model failed to load* | Usually a version mismatch. YOLO26 weights need `ultralytics>=8.4.0`: `pip install -U ultralytics`. |
+| `No module named 'tkinter'` | Install Tk support, for example `sudo apt install python3-tk`. |
+| "Could not open the camera" | No webcam at index 0, or another app is using it. |
+| A video won't open | OpenCV can't decode it. Re-encode to H.264 MP4 with `ffmpeg`. |
+| Low FPS | Inference is on the CPU. Install a CUDA build of PyTorch. |
+| Processing buttons are greyed out | They work on still images only, and not while a stream runs. |
+| Web app problems (sign-in links, uploads, emails) | See the troubleshooting section of [webapp/docs/SETUP.md](webapp/docs/SETUP.md). |
 
 ---
 
 ## Future work
 
-- Put the web app online (`webapp/deploy/`) and switch on emails to verified authorities
-- Road damage severity estimation (for example from mask area)
-- Blurring faces and number plates before images are stored
-- Batch processing for folders of images
-- Exporting annotated videos
+- Put the web app online and switch on emails to verified authorities
+- A severity score from the mask area
+- Blur faces and number plates before images are stored
+- Export the model to ONNX to drop PyTorch and run on a smaller server
+- Route potholes on national highways to RHD
+- Let authorities mark potholes as fixed
+- Batch processing of image folders and export of annotated videos in the desktop app
 
 ---
 
 ## Acknowledgements and license
 
-- Detection is built on [Ultralytics YOLO](https://github.com/ultralytics/ultralytics).
-- Training data: [Pothole Segmentation YOLOv8](https://universe.roboflow.com/farzad/pothole_segmentation_yolov8/dataset/1) on Roboflow Universe, licensed CC BY 4.0.
-- Image processing uses [OpenCV](https://opencv.org/).
+- Detection is built on [Ultralytics YOLO](https://github.com/ultralytics/ultralytics); image processing uses [OpenCV](https://opencv.org/).
+- Training data: [Pothole Segmentation YOLOv8](https://universe.roboflow.com/farzad/pothole_segmentation_yolov8/dataset/1) on Roboflow Universe, CC BY 4.0.
+- Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors; administrative boundaries from [geoBoundaries](https://www.geoboundaries.org) (BBS, OCHA).
 
-This project was created for academic and research purposes. Ultralytics YOLO is licensed under AGPL-3.0, so check its terms before using this project commercially.
+This project was created for academic and research purposes. Ultralytics YOLO is licensed under AGPL-3.0, so check its terms before any commercial use.
