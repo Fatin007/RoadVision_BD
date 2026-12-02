@@ -1,28 +1,36 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # Virtual environments
 venv/
 .venv/
 
+# Jupyter
+.ipynb_checkpoints/
+
+# Model weights: keep only the trained model the apps use.
+# Ultralytics downloads pretrained weights (yolo26n-seg.pt, ...) into the working folder.
+*.pt
+!models/best.pt
+
 # Ultralytics training output
 runs/
 
-# OS / editor
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-
-# Secrets
+# Secrets (keys live only in webapp/server/.env and webapp/web/.env.local)
 .env
 .env.*
 !.env.example
 
-# Node / Next.js
+# Node / Next.js (webapp/web/.gitignore has the rest)
 node_modules/
 .next/
+.next-*/
 out/
 *.tsbuildinfo
 next-env.d.ts
@@ -30,7 +38,15 @@ next-env.d.ts
 # Deploy build folder
 build/
 
-
-plan.md
 # Downloaded boundary files (re-created by webapp/scripts/import_boundaries.py)
 webapp/db/data/
+
+# Logs
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
