@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  experimental: {
+    // Next.js forwards only the first 10 MB of a request body by default, which cuts video
+    // uploads (up to 50 MB) short. Keep this a little above the API's MAX_VIDEO_MB.
+    proxyClientMaxBodySize: "60mb",
+  },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${API_URL}/:path*` }];
   },

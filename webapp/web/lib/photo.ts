@@ -67,5 +67,32 @@ export async function downscalePhoto(file: File, maxSide = 1600, quality = 0.88)
   return blob;
 }
 
+export const MAX_PHOTO_MB = 10;
+export const MAX_VIDEO_MB = 50;
+export const MAX_VIDEO_SECONDS = 60;
+
+export const isVideoFile = (file: File) =>
+  file.type.startsWith("video/") || /\.(mp4|mov|m4v|3gp|webm|mkv)$/i.test(file.name);
+
+/** Length of a video in seconds, read by the browser (null if it can't tell, e.g. HEVC on desktop). */
+export function videoDuration(file: File, timeoutMs = 8000): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    const done = (value: number | null) => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      v.removeAttribute("src");
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    v.preload = "metadata";
+    v.muted = true;
+    v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : null);
+    v.onerror = () => done(null);
+    v.src = url;
+  });
+}
+
 /** Centre of Dhaka: where the map starts when there is no location yet. */
 export const DHAKA = { lat: 23.8103, lng: 90.4125 };

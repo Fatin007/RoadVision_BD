@@ -64,6 +64,17 @@ def _mask_union_ratio(detections: list[dict], h: int, w: int) -> float | None:
     return float(mask.mean())
 
 
+def best_frame(model, frames: list[tuple[float, np.ndarray]]) -> tuple[int, float]:
+    """Index of the frame with the most confident pothole detection, and that confidence
+    (0 when no frame has one, in which case the middle frame is returned)."""
+    best_i, best_conf = len(frames) // 2, 0.0
+    for i, (_, frame) in enumerate(frames):
+        conf = max((d["conf"] for d in detect(model, frame)), default=0.0)
+        if conf > best_conf:
+            best_i, best_conf = i, conf
+    return best_i, best_conf
+
+
 def run(model, image_bgr: np.ndarray, max_side: int = 1280) -> PipelineResult:
     start = time.perf_counter()
     image = resize_max(image_bgr, max_side)

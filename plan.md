@@ -388,13 +388,14 @@ gantt
 
 **Goal:** video support, plus protection against abuse and free-tier limits.
 
-- [ ] Video upload: read GPS with `ffprobe`, sample 1 frame per second (30 at most), run the full pipeline on the best frame, and discard the video.
-- [ ] Limits: 10 MB per image, 50 MB and 60 s per video, 20 reports per user per day (checked in the database).
-- [ ] Admin role: reject a report, which hides it and deletes its Cloudinary folder.
-- [ ] Error and empty states: API unreachable, upload failed, location outside Bangladesh, no pothole found.
-- [ ] Structured logs in the API, and a usage check against the Cloudinary and Supabase dashboards.
+- [x] Video upload (record or pick, up to 60 s / 50 MB): `webapp/server/app/video.py` reads GPS (ISO 6709 `location` tags) and capture time with `ffprobe`, takes 1 frame per second (30 at most, spread over the clip, upright) with `ffmpeg`, the full pipeline runs on the most confident frame, and the video is deleted. Reports store `video_duration_s` and `video_frame_s`; location source `video_meta`.
+- [x] Limits: 10 MB per photo, 50 MB and 60 s per video (checked in the browser and the API), 20 reports per user per day counted in the database (`reports_today`, midnight Bangladesh time, failed reports excluded, per-user lock against parallel uploads). `GET /me/quota`; the report page shows what's left. Next.js `proxyClientMaxBodySize` raised to 60 MB (its 10 MB default cut videos short).
+- [x] Admins (`admins` table, `make_admin.py`, `is_admin()`): `POST /reports/{id}/reject` hides a report, deletes its stage rows and Cloudinary images, and recounts its pothole (`recount_pothole`; a pothole left without reports disappears). A report rejected while processing is never finished. Moderation panel on the report page. Migration `006`.
+- [x] Error and empty states: site-wide error page with retry, "page not found", root-layout fallback; clear messages for API unreachable, unexpected server errors (JSON 500), upload too large, video too long or unreadable, daily limit, no location, location outside Bangladesh (checked before upload), no pothole found, removed reports.
+- [x] Structured logs (`logs.py`): one `key=value` (or JSON) line per request with `X-Request-ID`, and per report (accepted, frames scanned, done with timings). `scripts/usage.py` checks Cloudinary, database and email usage against the free plans.
+- [x] Tests: `test_video.py` (14) and API tests for video, limits and rejecting (10 new): 97 in total.
 
-**Done when:** a 30-second phone video produces a report, and the 21st upload of the day is refused with a clear message.
+**Done when:** a 30-second phone video produces a report, and the 21st upload of the day is refused with a clear message. *(Checked with a 30 s 1080p test video through the website and the dev account; still to do: one real phone video through the tunnel.)*
 
 ### Sprint 8: Local beta and polish
 

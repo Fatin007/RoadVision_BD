@@ -1,9 +1,11 @@
 """RoadVision BD processing API.
 
-POST /reports        upload a photo; returns 202 at once and processes in the background
-GET  /reports/{id}   status and results of a report
-GET  /health         model, database and storage status
-POST /jobs/digest    send the daily email digest to authorities (needs X-Digest-Secret)
+POST /reports              upload a photo or video; returns 202 at once and processes in the background
+GET  /reports/{id}         status and results of a report
+POST /reports/{id}/reject  admins: hide a report and delete its images
+GET  /me/quota             how many reports the signed-in user can still send today
+GET  /health               model, database, storage and video status
+POST /jobs/digest          send the daily email digest to authorities (needs X-Digest-Secret)
 
 Uploads are processed one at a time on a single worker thread, which keeps memory
 use predictable on a small machine.
@@ -11,26 +13,33 @@ use predictable on a small machine.
 
 import hmac
 import logging
+import shutil
+import tempfile
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from detection.model import MODEL_PATH, load_model
 
-from . import db, notify, settings
+from . import db, logs, notify, settings, video
 from .auth import User, current_user, optional_user
 from .location import BANGLADESH_TZ, read_photo_meta
+from .logs import fields
 from .media import NotAnImage, decode_image, encode_jpeg
-from .pipeline import STAGE_ORDER, run as run_pipeline
+from .pipeline import STAGE_ORDER, best_frame, run as run_pipeline
 from .storage import CloudinaryStorage, MemoryStorage, Storage
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logs.setup()
 log = logging.getLogger("roadvision.api")
+report_log = logging.getLogger("roadvision.report")
 
 
 class State:
@@ -41,6 +50,7 @@ class State:
     storage: Storage | None = None
     storage_status = "not configured"
     database_status = "not configured"
+    video_status = "unknown"
     executor: ThreadPoolExecutor | None = None
 
 
@@ -94,13 +104,23 @@ async def lifespan(_app):
     threading.Thread(target=_load_model, daemon=True).start()
     _setup_storage()
     _setup_database()
+    state.video_status = "ready" if video.available() else "ffmpeg not found (video uploads are off)"
     state.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
     yield
     state.executor.shutdown(wait=False, cancel_futures=True)
     db.close_pool()
 
 
-app = FastAPI(title="RoadVision BD API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="RoadVision BD API", version="0.3.0", lifespan=lifespan)
+app.middleware("http")(logs.request_logger)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request, exc):
+    """Unexpected errors: logged with the traceback, answered with a readable JSON message."""
+    log.error("unhandled error", exc_info=exc, extra=fields(method=request.method, path=request.url.path))
+    return JSONResponse({"detail": "Something went wrong on the server. Please try again."}, status_code=500)
+
 
 origins = [o.strip() for o in settings.env("WEB_ORIGIN", "http://localhost:3000").split(",") if o.strip()]
 app.add_middleware(
@@ -113,36 +133,91 @@ app.add_middleware(
 
 # --- Background processing ----------------------------------------------------------------
 
+def _wait_for_model():
+    state.model_ready.wait(timeout=300)
+    if state.model is None:
+        raise RuntimeError(f"model not available ({state.model_status})")
+    return state.model
+
+
+def _ms(since: float) -> int:
+    return round((time.perf_counter() - since) * 1000)
+
+
+def _store_result(report_id: str, result, media: str, started: float, video_frame_s: float | None = None) -> None:
+    """Save a pipeline result: 'no_pothole' (nothing stored), or the six stages plus 'done'."""
+    if result.pothole_count == 0:
+        db.mark_no_pothole(report_id, result, MODEL_PATH.name, video_frame_s)
+        report_log.info("report no pothole", extra=fields(
+            report_id=report_id, media=media, pipeline_ms=result.elapsed_ms, total_ms=_ms(started)))
+        return
+
+    uploaded: dict[str, str] = {}
+    t_upload = time.perf_counter()
+    try:
+        for stage in STAGE_ORDER:
+            uploaded[stage] = state.storage.upload(report_id, stage, encode_jpeg(result.stages[stage]))
+        upload_ms = _ms(t_upload)
+        pothole_id = db.finish_report(report_id, result, MODEL_PATH.name, uploaded, video_frame_s)
+    except Exception:
+        if uploaded:
+            state.storage.delete_report(report_id)
+        raise
+    report_log.info("report done", extra=fields(
+        report_id=report_id, media=media, potholes=result.pothole_count,
+        conf=round(result.max_confidence or 0, 3), pothole_id=pothole_id, frame_s=video_frame_s,
+        pipeline_ms=result.elapsed_ms, upload_ms=upload_ms, total_ms=_ms(started)))
+
+
+def _fail(report_id: str, message: str) -> None:
+    try:
+        db.mark_failed(report_id, message)
+    except Exception:
+        report_log.exception("could not mark report failed", extra=fields(report_id=report_id))
+
+
 def process_report(report_id: str, image) -> None:
     """Run the pipeline, upload the six stages and attach the report to a pothole."""
+    started = time.perf_counter()
     try:
-        state.model_ready.wait(timeout=300)
-        if state.model is None:
-            raise RuntimeError(f"model not available ({state.model_status})")
-
-        result = run_pipeline(state.model, image, settings.MAX_IMAGE_SIDE)
-        if result.pothole_count == 0:
-            db.mark_no_pothole(report_id, result, MODEL_PATH.name)  # nothing stored in Cloudinary
-            log.info("report %s: no pothole (%d ms)", report_id, result.elapsed_ms)
-            return
-
-        uploaded: dict[str, str] = {}
-        try:
-            for stage in STAGE_ORDER:
-                uploaded[stage] = state.storage.upload(report_id, stage, encode_jpeg(result.stages[stage]))
-            pothole_id = db.finish_report(report_id, result, MODEL_PATH.name, uploaded)
-        except Exception:
-            if uploaded:
-                state.storage.delete_report(report_id)
-            raise
-        log.info("report %s: %d pothole(s), pothole #%s (%d ms)",
-                 report_id, result.pothole_count, pothole_id, result.elapsed_ms)
+        result = run_pipeline(_wait_for_model(), image, settings.MAX_IMAGE_SIDE)
+        _store_result(report_id, result, "image", started)
+    except db.ReportGone:
+        state.storage.delete_report(report_id)
+        report_log.info("report removed while processing", extra=fields(report_id=report_id))
     except Exception:
-        log.exception("report %s failed", report_id)
-        try:
-            db.mark_failed(report_id, "Processing failed. Please try uploading again.")
-        except Exception:
-            log.exception("could not mark report %s as failed", report_id)
+        report_log.exception("report failed", extra=fields(report_id=report_id, media="image"))
+        _fail(report_id, "Processing failed. Please try uploading again.")
+
+
+def process_video(report_id: str, path: Path, info: video.VideoInfo) -> None:
+    """Check up to 30 frames for potholes, run the full pipeline on the best one, delete the video."""
+    started = time.perf_counter()
+    try:
+        model = _wait_for_model()
+        frames = video.sample_frames(path, info.duration_s, settings.VIDEO_MAX_FRAMES, settings.MAX_IMAGE_SIDE)
+        if not frames:
+            raise video.NotAVideo("no frames could be read")
+        t_scan = time.perf_counter()
+        i, conf = best_frame(model, frames)
+        report_log.info("video scanned", extra=fields(
+            report_id=report_id, frames=len(frames), best_frame_s=frames[i][0], best_conf=round(conf, 3),
+            duration_s=round(info.duration_s, 1), extract_ms=round((t_scan - started) * 1000),
+            scan_ms=_ms(t_scan)))
+        t, frame = frames[i]
+        result = run_pipeline(model, frame, settings.MAX_IMAGE_SIDE)
+        _store_result(report_id, result, "video", started, video_frame_s=t)
+    except db.ReportGone:
+        state.storage.delete_report(report_id)
+        report_log.info("report removed while processing", extra=fields(report_id=report_id))
+    except video.NotAVideo:
+        report_log.warning("video unreadable", extra=fields(report_id=report_id), exc_info=True)
+        _fail(report_id, "The video couldn't be read. Try recording again with your phone's camera app.")
+    except Exception:
+        report_log.exception("report failed", extra=fields(report_id=report_id, media="video"))
+        _fail(report_id, "Processing failed. Please try uploading again.")
+    finally:
+        shutil.rmtree(path.parent, ignore_errors=True)   # the video is never kept
 
 
 # --- Routes ------------------------------------------------------------------------------
@@ -158,6 +233,7 @@ def health():
         "error": state.model_error,
         "database": state.database_status,
         "storage": state.storage_status,
+        "video": state.video_status,
     }
 
 
@@ -171,9 +247,49 @@ def _parse_time(value: str | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=BANGLADESH_TZ)
 
 
+def _limit_message(used: int) -> str:
+    return (f"You've sent {used} reports today, the daily limit. "
+            "You can send more after midnight (Bangladesh time).")
+
+
+def _resolve_location(lat, lng, location_source, accuracy_m, *, missing: str):
+    if lat is None or lng is None:
+        raise HTTPException(422, missing)
+    # The website reads EXIF itself before shrinking the photo (which drops EXIF).
+    if location_source not in ("exif", "device", "manual"):
+        raise HTTPException(422, "location_source must be 'exif', 'device' or 'manual'.")
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise HTTPException(422, "lat/lng are out of range.")
+    return lat, lng, location_source, accuracy_m
+
+
+def _save_upload(file: UploadFile, limit: int) -> Path:
+    """Copy the upload into a new private temporary folder, refusing it past `limit` bytes."""
+    suffix = Path(file.filename or "").suffix.lower()
+    folder = Path(tempfile.mkdtemp(prefix="rv-upload-"))
+    path = folder / f"upload{suffix if suffix in video.VIDEO_EXTENSIONS else '.mp4'}"
+    size = 0
+    try:
+        with open(path, "wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"The video is larger than {limit // (1024 * 1024)} MB. "
+                                             "Record a shorter clip (up to a minute).")
+                out.write(chunk)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return path
+
+
+def _minutes(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
 @app.post("/reports", status_code=status.HTTP_202_ACCEPTED)
 def create_report(
-    file: UploadFile = File(..., description="Photo of the pothole (JPEG, PNG, WebP, ...)"),
+    file: UploadFile = File(..., description="Photo (JPEG, PNG, WebP, ...) or video (MP4, MOV, up to 60 s)"),
     lat: float | None = Form(None),
     lng: float | None = Form(None),
     location_source: str = Form("device", description="'exif' (GPS read from the photo by the browser), "
@@ -185,10 +301,13 @@ def create_report(
     if state.database_status != "ready" or state.storage is None:
         raise HTTPException(503, "The server isn't fully configured yet (database or image storage). "
                                  "Check GET /health.")
+    # Quick check first; create_report repeats it atomically.
+    used = db.reports_today(user.id)
+    if used >= settings.DAILY_REPORT_LIMIT:
+        raise HTTPException(429, _limit_message(used))
 
-    content_type = (file.content_type or "").lower()
-    if content_type.startswith("video/"):
-        raise HTTPException(415, "Video uploads aren't supported yet. Please upload a photo.")
+    if video.is_video(file.content_type, file.filename):
+        return _create_video_report(file, lat, lng, location_source, accuracy_m, captured_at, user)
 
     data = file.file.read(settings.MAX_IMAGE_BYTES + 1)
     if len(data) > settings.MAX_IMAGE_BYTES:
@@ -196,38 +315,93 @@ def create_report(
     try:
         image = decode_image(data)
     except NotAnImage:
-        raise HTTPException(415, "That file isn't a photo the server can read. Try a JPEG or PNG.")
+        raise HTTPException(415, "That file isn't a photo or video the server can read. "
+                                 "Try a JPEG photo or an MP4 video.")
 
     # Location: GPS in the photo wins; otherwise what the browser sent.
     meta = read_photo_meta(data)
     if meta.has_location:
         lat, lng, source, accuracy = meta.lat, meta.lng, "exif", None
-    elif lat is not None and lng is not None:
-        # The website reads EXIF itself before shrinking the photo (which drops EXIF).
-        if location_source not in ("exif", "device", "manual"):
-            raise HTTPException(422, "location_source must be 'exif', 'device' or 'manual'.")
-        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
-            raise HTTPException(422, "lat/lng are out of range.")
-        source, accuracy = location_source, accuracy_m
     else:
-        raise HTTPException(422, "This photo has no location. Allow location access or drop a pin on the map.")
+        lat, lng, source, accuracy = _resolve_location(
+            lat, lng, location_source, accuracy_m,
+            missing="This photo has no location. Allow location access or drop a pin on the map.")
 
+    report_id, authority = _insert_report(user, lat, lng, source, accuracy,
+                                          meta.captured_at or _parse_time(captured_at), "image")
+    state.executor.submit(process_report, report_id, image)
+    return _accepted(report_id, lat, lng, source, accuracy, authority, "image")
+
+
+def _create_video_report(file, lat, lng, location_source, accuracy_m, captured_at, user):
+    if state.video_status != "ready":
+        raise HTTPException(503, "Video uploads are off on this server (ffmpeg isn't installed). "
+                                 "Please upload a photo instead.")
+    path = _save_upload(file, settings.MAX_VIDEO_BYTES)
+    try:
+        try:
+            info = video.probe(path)
+        except video.NotAVideo:
+            raise HTTPException(415, "That video can't be read. Try an MP4 or MOV from your phone's camera.")
+        if info.duration_s > settings.MAX_VIDEO_SECONDS + 0.5:
+            raise HTTPException(422, f"The video is {_minutes(info.duration_s)} long. Videos can be at most "
+                                     f"{int(settings.MAX_VIDEO_SECONDS)} seconds: trim it or record a shorter clip.")
+        if info.has_location:
+            lat, lng, source, accuracy = info.lat, info.lng, "video_meta", None
+        else:
+            lat, lng, source, accuracy = _resolve_location(
+                lat, lng, location_source, accuracy_m,
+                missing="This video has no location. Allow location access or drop a pin on the map.")
+
+        report_id, authority = _insert_report(user, lat, lng, source, accuracy,
+                                              info.captured_at or _parse_time(captured_at), "video",
+                                              video_duration_s=round(info.duration_s, 2))
+        state.executor.submit(process_video, report_id, path, info)
+    except BaseException:
+        shutil.rmtree(path.parent, ignore_errors=True)
+        raise
+    return _accepted(report_id, lat, lng, source, accuracy, authority, "video")
+
+
+def _insert_report(user, lat, lng, source, accuracy, taken, media, video_duration_s=None):
     if not db.in_bangladesh(lat, lng):
         raise HTTPException(422, "This location is outside Bangladesh.")
     authority = db.authority_for_point(lat, lng)
+    try:
+        report_id = db.create_report(
+            user_id=user.id, lat=lat, lng=lng, location_source=source, accuracy_m=accuracy,
+            captured_at=taken, media_type=media, video_duration_s=video_duration_s,
+            daily_limit=settings.DAILY_REPORT_LIMIT,
+        )
+    except db.DailyLimitReached as exc:
+        raise HTTPException(429, _limit_message(exc.args[0]))
+    report_log.info("report accepted", extra=fields(
+        report_id=report_id, media=media, source=source, authority=authority and authority["code"],
+        user=user.id and user.id[:8]))
+    return report_id, authority
 
-    report_id = db.create_report(
-        user_id=user.id, lat=lat, lng=lng, location_source=source, accuracy_m=accuracy,
-        captured_at=meta.captured_at or _parse_time(captured_at),
-    )
-    state.executor.submit(process_report, report_id, image)
 
+def _accepted(report_id, lat, lng, source, accuracy, authority, media):
     return {
         "id": report_id,
         "status": "processing",
+        "media_type": media,
         "location": {"lat": lat, "lng": lng, "source": source, "accuracy_m": accuracy},
         "authority": authority and {k: authority[k] for k in ("id", "name", "name_bn", "kind")},
     }
+
+
+@app.get("/me/quota")
+def my_quota(user: User = Depends(current_user)):
+    """How many reports the user can still send today (resets at midnight, Bangladesh time)."""
+    if state.database_status != "ready":
+        raise HTTPException(503, "Database isn't available.")
+    used = db.reports_today(user.id)
+    now = datetime.now(BANGLADESH_TZ)
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    limit = settings.DAILY_REPORT_LIMIT
+    return {"limit": limit, "used": used, "remaining": max(0, limit - used),
+            "resets_at": midnight.isoformat(), "is_admin": db.is_admin(user.id)}
 
 
 @app.get("/reports/{report_id}")
@@ -241,7 +415,7 @@ def get_report(report_id: str, user: User | None = Depends(optional_user)):
 
     report = db.get_report(report_id)
     is_mine = bool(user and report and report["user_id"] == user.id)
-    if report is None or (report["status"] != "done" and not is_mine):
+    if report is None or (report["status"] != "done" and not is_mine and not db.is_admin(user and user.id)):
         raise HTTPException(404, "Report not found.")
 
     report.pop("user_id")
@@ -250,6 +424,29 @@ def get_report(report_id: str, user: User | None = Depends(optional_user)):
     for stage in report["stages"].values():
         stage["url"] = url(stage["public_id"]) if url else None
     return report
+
+
+@app.post("/reports/{report_id}/reject")
+def reject_report(report_id: str, reason: str | None = Body(None, embed=True, max_length=500),
+                  user: User = Depends(current_user)):
+    """Admins only: hide a report (and its pothole, if it was the only report) and delete its images."""
+    try:
+        uuid.UUID(report_id)
+    except ValueError:
+        raise HTTPException(404, "Report not found.")
+    if state.database_status != "ready":
+        raise HTTPException(503, "Database isn't available.")
+    if not db.is_admin(user.id):
+        raise HTTPException(403, "Only admins can reject reports.")
+
+    outcome = db.reject_report(report_id, user.id, reason)
+    if outcome is None:
+        raise HTTPException(404, "Report not found.")
+    if not outcome["already"] and state.storage is not None:
+        state.storage.delete_report(report_id)   # after the commit; failures are logged, not fatal
+    log.info("report rejected", extra=fields(report_id=report_id, admin=user.id and user.id[:8],
+                                             pothole_id=outcome["pothole_id"], already=outcome["already"]))
+    return {"id": report_id, "status": "rejected", "pothole_id": outcome["pothole_id"]}
 
 
 @app.post("/jobs/digest")

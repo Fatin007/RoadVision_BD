@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 
 import ReportView from "./report-view";
@@ -7,6 +8,14 @@ import ReportView from "./report-view";
  *  Only finished reports are public, so other reports just get the generic title. */
 export async function generateMetadata({ params }: PageProps<"/report/[id]">): Promise<Metadata> {
   const { id } = await params;
+  return reportMetadata(id);
+}
+
+/** Cached for a few minutes per report, so link previews don't hit the database on every view
+ *  (and the page itself can still be prerendered). */
+async function reportMetadata(id: string): Promise<Metadata> {
+  "use cache";
+  cacheLife("minutes");
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
@@ -18,7 +27,6 @@ export async function generateMetadata({ params }: PageProps<"/report/[id]">): P
       method: "POST",
       headers: { apikey: key, "Content-Type": "application/json" },
       body: JSON.stringify({ p_id: id }),
-      cache: "no-store",
     });
     const [r] = (await res.json()) as {
       status: string;

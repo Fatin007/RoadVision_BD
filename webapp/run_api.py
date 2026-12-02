@@ -33,6 +33,7 @@ def main():
         reload_dirs=None if args.no_reload else [
             str(ROOT / "webapp" / "server"), str(ROOT / "processing"), str(ROOT / "detection")],
         env_file=str(env_file) if env_file.exists() else None,
+        access_log=False,  # the API logs each request itself (webapp/server/app/logs.py)
     )
 
 

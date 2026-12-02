@@ -18,10 +18,11 @@ Website menus change from time to time. If a button has a slightly different nam
 6. [Supabase: database and login (Sprint 1)](#6-supabase-database-and-login-sprint-1)
 7. [Cloudinary: image storage (Sprint 2)](#7-cloudinary-image-storage-sprint-2)
 8. [Resend: emails to authorities (Sprint 6)](#8-resend-emails-to-authorities-sprint-6)
-9. [Where every key goes](#9-where-every-key-goes)
-10. [Check that Sprint 0 is done](#10-check-that-sprint-0-is-done)
-11. [Troubleshooting](#11-troubleshooting)
-12. [Keeping secrets safe](#12-keeping-secrets-safe)
+9. [Videos, limits and admins (Sprint 7)](#9-videos-limits-and-admins-sprint-7)
+10. [Where every key goes](#10-where-every-key-goes)
+11. [Check that Sprint 0 is done](#11-check-that-sprint-0-is-done)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Keeping secrets safe](#13-keeping-secrets-safe)
 
 ---
 
@@ -75,6 +76,7 @@ None of them need a credit card on the free plan. Sprint 0 needs none of them.
 | Git | any recent | `git --version` | https://git-scm.com |
 | Python | 3.11 or newer | `python --version` | https://www.python.org |
 | Node.js | 20 or newer | `node -v` | https://nodejs.org (LTS) |
+| ffmpeg | any recent | `ffmpeg -version` | `winget install Gyan.FFmpeg` or `scoop install ffmpeg` (needed for video reports, Sprint 7) |
 
 ---
 
@@ -416,7 +418,66 @@ Do **all** of these first:
 
 ---
 
-## 9. Where every key goes
+## 9. Videos, limits and admins *(Sprint 7)*
+
+### 9.1 Video reports
+
+People can record or upload a video (up to **60 seconds** and **50 MB**) instead of a photo. The API:
+
+1. reads the GPS position and time stored in the video (`ffprobe`), if the phone saved them;
+2. takes one frame per second (at most 30, spread over the whole clip) with `ffmpeg`;
+3. runs pothole detection on every frame and the full pipeline on the best one;
+4. deletes the video. Only the six stage images of that frame are stored.
+
+Install ffmpeg (section 2) and restart the API. `/health` then shows `"video": "ready"`. If ffmpeg isn't on PATH, set `FFMPEG_DIR` in `webapp/server/.env` to the folder holding `ffmpeg.exe` and `ffprobe.exe`. Without ffmpeg, photos still work and video uploads get a clear "video uploads are off" message.
+
+### 9.2 Limits
+
+| Limit | Default | Setting in `webapp/server/.env` |
+|---|---|---|
+| Photo size | 10 MB | `MAX_IMAGE_MB` |
+| Video size | 50 MB | `MAX_VIDEO_MB` (if raised, also raise `proxyClientMaxBodySize` in `webapp/web/next.config.ts`) |
+| Video length | 60 s | `MAX_VIDEO_SECONDS` |
+| Reports per person per day | 20 | `DAILY_REPORT_LIMIT` |
+
+The daily count resets at midnight Bangladesh time. Failed reports (server errors) don't count. The report page shows how many reports are left today.
+
+### 9.3 Admins: rejecting reports
+
+An admin sees a **Moderation** panel at the bottom of every report page. **Reject report** hides the report everywhere and deletes its images from Cloudinary. If it was the only report of its pothole, the pothole disappears from the map too. Use it for test photos, photos that aren't of a road, or abuse.
+
+```bash
+python webapp/scripts/make_admin.py you@example.com            # sign in to the website once first
+python webapp/scripts/make_admin.py --list
+python webapp/scripts/make_admin.py you@example.com --remove
+```
+
+Reload the website after changing admins.
+
+### 9.4 Logs
+
+The API writes one line per request and per report, with `key=value` fields:
+
+```
+2026-12-02 16:32:50 INFO roadvision.report: video scanned report_id=5e48... frames=30 best_frame_s=16.0 best_conf=0.897
+2026-12-02 16:35:51 INFO roadvision.request: request method=POST path=/reports/5355.../reject status=200 ms=3287 rid=ac7185efc055
+```
+
+Every response carries an `X-Request-ID` header matching `rid=` in the log. `LOG_FORMAT=json` writes one JSON object per line instead. Logs never contain tokens, passwords or email addresses.
+
+### 9.5 Checking free-plan usage
+
+```bash
+python webapp/scripts/usage.py
+```
+
+It shows Cloudinary credits and storage, the database size (free plan: 500 MB), report counts and emails sent today and this month (Resend free plan: 100 a day, 3,000 a month). Lines over 80% are flagged. Compare with the dashboards now and then: **Cloudinary → Dashboard → Usage**, **Supabase → Project → Reports**.
+
+New Cloudinary accounts come with demo images (`samples/`, `media/`). You can delete them in **Media Library** to free space; RoadVision only uses the `roadvision/` folder.
+
+---
+
+## 10. Where every key goes
 
 | Name | Secret? | `webapp/server/.env` | `webapp/web/.env.local` | Sprint |
 |---|---|---|---|---|
@@ -440,6 +501,9 @@ Do **all** of these first:
 | `NOTIFY_FROM` | no | ✓ (default `onboarding@resend.dev`) | | 6 |
 | `NOTIFY_REPLY_TO` | no | ✓ | | 6 |
 | `SITE_URL` | no | ✓ (links in emails; default `http://localhost:3000`) | | 6 |
+| `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_VIDEO_SECONDS`, `DAILY_REPORT_LIMIT` | no | ✓ (defaults 10, 50, 60, 20) | | 7 |
+| `FFMPEG_DIR` | no | ✓ (only if ffmpeg isn't on PATH) | | 7 |
+| `LOG_FORMAT`, `LOG_LEVEL` | no | ✓ (`text` or `json`; `INFO`) | | 7 |
 
 \* The publishable key is designed to be public. Database security rules (RLS, Sprint 1) decide what it can read.
 
@@ -447,7 +511,7 @@ Keep a private copy of every value in a password manager. The services show seve
 
 ---
 
-## 10. Check that Sprint 0 is done
+## 11. Check that Sprint 0 is done
 
 - [ ] `python webapp/run_api.py` starts, and http://localhost:7860/health shows `"model": "ready"`.
 - [ ] `npm run dev` in `webapp/web` starts, and http://localhost:3000 shows the green **Processing server ready** badge.
@@ -456,7 +520,7 @@ Keep a private copy of every value in a password manager. The services show seve
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Problem | Likely cause and fix |
 |---|---|
@@ -469,6 +533,9 @@ Keep a private copy of every value in a password manager. The services show seve
 | Sign-in page says "Sign-in isn't set up" | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the URL) is missing in `webapp/web/.env.local`. Add it and restart `npm run dev`. |
 | The sign-in link opens a page that says "Signing you in…" forever, or lands on the wrong site | The link's address isn't in **Redirect URLs** (6.4), or it opened in a different browser. Use the 6-digit code instead. |
 | Digest fails with `Resend rejected the email (403)` and "only send testing emails to your own email address" | Without a verified domain, Resend only delivers to your Resend account's email. Set `NOTIFY_TEST_INBOX` to exactly that address. |
+| `/health` shows `"video": "ffmpeg not found"` | Install ffmpeg (section 2) and restart the API, or set `FFMPEG_DIR` (9.1). |
+| A video upload fails at about 10 MB, or after 30 seconds, with "socket hang up" in the `npm run dev` window | `proxyClientMaxBodySize` is missing from `webapp/web/next.config.ts`. It must be above `MAX_VIDEO_MB`. Restart `npm run dev` after changing it. |
+| "You've sent 20 reports today" | The daily limit (9.2). It resets at midnight Bangladesh time; raise `DAILY_REPORT_LIMIT` for testing. |
 | "Too many emails were sent recently" | Supabase's built-in email sender allows only a few emails per hour. Wait, or set up SMTP (6.4). |
 | Location is blocked on the phone | The page isn't on HTTPS. Open it through the tunnel address (section 5), not `http://<PC-IP>:3000`. |
 | `npm run dev` shows `EPERM: operation not permitted, rename ... .next\dev\...` | Windows briefly locked a file (often antivirus scanning). Next.js retries and the page loads after a refresh. If it keeps happening, exclude `webapp/web/.next` from real-time scanning. |
@@ -483,7 +550,7 @@ Keep a private copy of every value in a password manager. The services show seve
 
 ---
 
-## 12. Keeping secrets safe
+## 13. Keeping secrets safe
 
 - Real keys only go in `webapp/server/.env` and `webapp/web/.env.local`. Both are ignored by git; only the `.env.example` templates are committed.
 - Before every commit, check `git status` for any `.env` file.

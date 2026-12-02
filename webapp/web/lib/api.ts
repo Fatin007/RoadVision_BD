@@ -6,9 +6,12 @@ export type LocationSource = "exif" | "device" | "manual";
 
 export type Authority = { id: number; name: string; name_bn: string | null; kind: string };
 
+export type MediaType = "image" | "video";
+
 export type UploadResponse = {
   id: string;
   status: "processing";
+  media_type: MediaType;
   location: { lat: number; lng: number; source: LocationSource; accuracy_m: number | null };
   authority: Authority | null;
 };
@@ -21,6 +24,7 @@ export type Report = {
   pothole_id: number | null;
   lat: number;
   lng: number;
+  media_type: MediaType;
   location_source: LocationSource | "video_meta";
   accuracy_m: number | null;
   pothole_count: number | null;
@@ -35,6 +39,8 @@ export type Report = {
   authority_name_bn: string | null;
   stages: Partial<Record<StageName, { public_id: string; url: string | null; width: number; height: number }>>;
   is_mine: boolean;
+  video_duration_s: number | null;
+  video_frame_s: number | null;
 };
 
 export class ApiError extends Error {
@@ -47,31 +53,37 @@ function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown })?.detail;
   if (typeof detail === "string") return detail;
   if (status === 0) return "Can't reach the server. Check your connection and try again.";
-  if (status === 502 || status === 503 || status === 504)
+  if (status === 413) return "The file is too large to upload.";
+  // 502-504, or a bare 500 from the website's proxy when nothing answers on the API port.
+  if (status === 502 || status === 503 || status === 504 || (status === 500 && body === null))
     return "The processing server isn't running. Start it with: python webapp/run_api.py";
   return `Something went wrong (error ${status}). Please try again.`;
 }
 
+/** Location is optional only for videos, whose own GPS the server reads. */
 export type UploadFields = {
-  lat: number;
-  lng: number;
-  source: LocationSource;
-  accuracy: number | null;
+  lat?: number;
+  lng?: number;
+  source?: LocationSource;
+  accuracy?: number | null;
   capturedAt: Date | null;
 };
 
-/** Upload a photo. Uses XMLHttpRequest because fetch can't report upload progress. */
+/** Upload a photo or video. Uses XMLHttpRequest because fetch can't report upload progress. */
 export function uploadReport(
-  photo: Blob,
+  media: Blob,
+  filename: string,
   fields: UploadFields,
   token: string,
   onProgress: (fraction: number) => void,
 ): Promise<UploadResponse> {
   const form = new FormData();
-  form.append("file", photo, "photo.jpg");
-  form.append("lat", String(fields.lat));
-  form.append("lng", String(fields.lng));
-  form.append("location_source", fields.source);
+  form.append("file", media, filename);
+  if (fields.lat != null && fields.lng != null) {
+    form.append("lat", String(fields.lat));
+    form.append("lng", String(fields.lng));
+    form.append("location_source", fields.source ?? "manual");
+  }
   if (fields.accuracy != null) form.append("accuracy_m", String(Math.round(fields.accuracy)));
   if (fields.capturedAt) form.append("captured_at", fields.capturedAt.toISOString());
 
@@ -107,3 +119,31 @@ export async function getReport(id: string, token?: string): Promise<Report> {
   if (!res.ok) throw new ApiError(errorMessage(res.status, body), res.status);
   return body as Report;
 }
+
+export type Quota = { limit: number; used: number; remaining: number; resets_at: string; is_admin: boolean };
+
+async function apiJson<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(errorMessage(0, null), 0);
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(errorMessage(res.status, body), res.status);
+  return body as T;
+}
+
+/** How many reports the user can still send today. */
+export const getQuota = (token: string) => apiJson<Quota>("/me/quota", token);
+
+/** Admins: hide a report and delete its images. */
+export const rejectReport = (id: string, reason: string, token: string) =>
+  apiJson<{ id: string; status: "rejected"; pothole_id: number | null }>(`/reports/${id}/reject`, token, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason.trim() || null }),
+  });
