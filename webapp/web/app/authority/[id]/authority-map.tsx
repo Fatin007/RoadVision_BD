@@ -13,7 +13,7 @@ function Outline({ outline }: { outline: AreaOutline }) {
   const map = useMap();
   useEffect(() => {
     const layer = L.geoJSON(outline.geojson, {
-      style: { color: "#3b82f6", weight: 2, fillColor: "#3b82f6", fillOpacity: 0.05, dashArray: "6 4" },
+      style: { color: "#1e2226", weight: 2.5, fillColor: "#f5c400", fillOpacity: 0.1, dashArray: "8 6" },
       interactive: false,
     }).addTo(map);
     map.fitBounds([[outline.south, outline.west], [outline.north, outline.east]], { padding: [16, 16] });
@@ -45,7 +45,7 @@ export default function AuthorityMap({ outline, pins }: { outline: AreaOutline; 
             key={p.id}
             center={[p.lat, p.lng]}
             radius={p.report_count > 1 ? 8 : 6}
-            pathOptions={{ color: "#0f1115", weight: 2, fillColor: color, fillOpacity: 1 }}
+            pathOptions={{ color: "#ffffff", weight: 2.5, fillColor: color, fillOpacity: 1 }}
           >
             <Popup>
               <a href={`/pothole/${p.id}`}>{t("common.potholeN", { id: p.id })}</a> · {t(`pstatus.${p.status}`)} ·{" "}

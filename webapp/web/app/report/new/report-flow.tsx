@@ -1,5 +1,23 @@
 "use client";
 
+import {
+  Building2,
+  Camera,
+  CircleCheck,
+  Clapperboard,
+  Hand,
+  Image as ImageIcon,
+  Layers,
+  LoaderCircle,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  RotateCcw,
+  Send,
+  Smartphone,
+  Upload,
+  Video,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +47,8 @@ import {
 } from "@/lib/photo";
 import { supabase } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
+
+import { btnPrimary, btnSecondary, Notice } from "../../ui";
 
 const LocationPicker = dynamic(() => import("./location-picker"), {
   ssr: false,
@@ -222,13 +242,13 @@ export default function ReportFlow() {
   if (loading) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   if (!session) {
     return (
-      <div className="space-y-4 rounded-xl border border-line bg-surface p-6">
-        <h2 className="text-lg font-medium">{t("report.signInTitle")}</h2>
-        <p className="text-sm text-muted">{t("report.signInText")}</p>
-        <Link
-          href="/signin?next=/report/new"
-          className="inline-block rounded-lg bg-accent px-4 py-2.5 font-medium text-white hover:bg-accent-hover"
-        >
+      <div className="space-y-4 rounded-3xl bg-surface p-6 shadow-float sm:p-8">
+        <span className="grid size-12 place-items-center rounded-2xl bg-accent text-accent-ink">
+          <Camera className="size-6" aria-hidden />
+        </span>
+        <h2 className="text-xl font-semibold">{t("report.signInTitle")}</h2>
+        <p className="max-w-prose text-muted">{t("report.signInText")}</p>
+        <Link href="/signin?next=/report/new" className={btnPrimary}>
           {t("nav.signIn")}
         </Link>
       </div>
@@ -254,19 +274,32 @@ export default function ReportFlow() {
   if (step === "pick") {
     const limitReached = quota !== null && quota.remaining <= 0;
     return (
-      <div className="space-y-4">
+      <div className="space-y-5">
         {inputs}
         {limitReached ? (
           <Notice tone="warn">{t("report.limitReached", { n: quota.used })}</Notice>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-3">
-            <BigButton onClick={() => openCamera(photoCamera.current)} title={t("report.takePhoto")} text={t("report.takePhotoText")} primary />
-            <BigButton onClick={() => openCamera(videoCamera.current)} title={t("report.recordVideo")} text={t("report.recordVideoText", { s: MAX_VIDEO_SECONDS })} />
-            <BigButton onClick={uploadFile} title={t("report.upload")} text={t("report.uploadText")} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            {/* The usual way: one big yellow target */}
+            <button
+              onClick={() => openCamera(photoCamera.current)}
+              className="group flex items-center gap-4 rounded-3xl bg-accent p-5 text-left text-accent-ink transition-colors hover:bg-accent-hover sm:col-span-2 sm:p-6"
+            >
+              <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-accent-ink text-accent">
+                <Camera className="size-7" aria-hidden />
+              </span>
+              <span>
+                <span className="block text-xl font-semibold [font-stretch:85%]">{t("report.takePhoto")}</span>
+                <span className="mt-0.5 block text-sm opacity-75">{t("report.takePhotoText")}</span>
+              </span>
+            </button>
+            <Choice icon={Video} onClick={() => openCamera(videoCamera.current)} title={t("report.recordVideo")}
+              text={t("report.recordVideoText", { s: MAX_VIDEO_SECONDS })} />
+            <Choice icon={Upload} onClick={uploadFile} title={t("report.upload")} text={t("report.uploadText")} />
           </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
-        <p className="text-xs text-faint">
+        <p className="max-w-prose text-sm text-faint">
           {t("report.tips", { s: MAX_VIDEO_SECONDS, mb: MAX_VIDEO_MB })}
           {quota && !limitReached && t("report.left", { n: quota.remaining })}
         </p>
@@ -277,72 +310,80 @@ export default function ReportFlow() {
   if (step === "review" && media) {
     const weak = loc?.accuracy != null && loc.accuracy > WEAK_ACCURACY_M;
     const isVideo = media.kind === "video";
+    const SourceIcon = loc ? { exif: ImageIcon, device: Smartphone, manual: Hand }[loc.source] : MapPin;
     return (
-      <div className="space-y-5">
+      <div className="space-y-6">
         {inputs}
-        {isVideo ? (
-          <video src={media.url} controls muted playsInline className="max-h-80 w-full rounded-lg bg-panel" />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={media.url} alt={t("report.yourPhoto")} className="max-h-80 w-full rounded-lg bg-panel object-contain" />
-        )}
+        <div className="overflow-hidden rounded-3xl bg-panel">
+          {isVideo ? (
+            <video src={media.url} controls muted playsInline className="mx-auto max-h-80 w-full" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={media.url} alt={t("report.yourPhoto")} className="mx-auto max-h-80 w-full object-contain" />
+          )}
+        </div>
         {isVideo && media.seconds !== null && (
-          <p className="-mt-3 text-xs text-faint">
+          <p className="-mt-4 flex items-center gap-1.5 text-sm text-faint">
+            <Clapperboard className="size-4" aria-hidden />
             {t("report.videoInfo", { len: clockT(t, media.seconds), mb: Math.round(media.file.size / 1024 / 1024) })}
           </p>
         )}
 
-        <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-medium">{t("report.where")}</h2>
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <MapPin className="size-[18px] text-muted" aria-hidden />
+              {t("report.where")}
+            </h2>
             {loc && (
-              <span className="text-sm text-muted">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-3 py-1 text-sm text-muted">
+                <SourceIcon className="size-3.5" aria-hidden />
                 {t(`report.src.${loc.source}` as Key)}
-                {loc.accuracy != null && ` · ±${t.num(Math.round(loc.accuracy))} m`}
+                {loc.accuracy != null && `, ±${t.num(Math.round(loc.accuracy))} m`}
               </span>
             )}
           </div>
 
-          {locating && <p className="text-sm text-muted">{t("report.locating")}</p>}
+          {locating && (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <LoaderCircle className="size-4 animate-spin" aria-hidden />
+              {t("report.locating")}
+            </p>
+          )}
           {locError && <Notice tone="warn">{locError}</Notice>}
           {!loc && !locating && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted">
-                {isVideo ? t("report.noLocVideo") : t("report.noLocPhoto")}
-              </span>
-              <button onClick={() => locateDevice()} className="rounded-md border border-line px-3 py-1.5 hover:bg-panel">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+              <span className="text-muted">{isVideo ? t("report.noLocVideo") : t("report.noLocPhoto")}</span>
+              <button onClick={() => locateDevice()} className={`${btnSecondary} py-2 text-sm`}>
+                <LocateFixed className="size-4" aria-hidden />
                 {t("report.useMyLocation")}
               </button>
               <span className="text-faint">{t("report.orTap")}</span>
             </div>
           )}
-          {isVideo && loc && <p className="text-xs text-faint">{t("report.videoGpsWins")}</p>}
-          {weak && (
-            <Notice tone="warn">{t("report.weak", { m: Math.round(loc!.accuracy!) })}</Notice>
-          )}
-          {outside && (
-            <Notice tone="error">{t("report.outside")}</Notice>
-          )}
+          {isVideo && loc && <p className="text-sm text-faint">{t("report.videoGpsWins")}</p>}
+          {weak && <Notice tone="warn">{t("report.weak", { m: Math.round(loc!.accuracy!) })}</Notice>}
+          {outside && <Notice tone="error">{t("report.outside")}</Notice>}
 
-          <LocationPicker
-            position={loc}
-            accuracy={loc?.accuracy ?? null}
-            onChange={(lat, lng) => updateLoc({ lat, lng, source: "manual", accuracy: null })}
-          />
-          <p className="text-xs text-faint">{t("report.tapHint")}</p>
+          <div className="overflow-hidden rounded-3xl">
+            <LocationPicker
+              position={loc}
+              accuracy={loc?.accuracy ?? null}
+              onChange={(lat, lng) => updateLoc({ lat, lng, source: "manual", accuracy: null })}
+            />
+          </div>
+          <p className="text-sm text-faint">{t("report.tapHint")}</p>
         </section>
 
         {error && <Notice tone="error">{error}</Notice>}
 
         <div className="flex flex-wrap gap-3">
-          <button
-            onClick={submit}
-            disabled={(!loc && !isVideo) || locating || outside}
-            className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover disabled:opacity-40"
-          >
+          <button onClick={submit} disabled={(!loc && !isVideo) || locating || outside} className={`${btnPrimary} px-6 py-3`}>
+            <Send className="size-4" aria-hidden />
             {error ? t("common.tryAgain") : t("report.send")}
           </button>
-          <button onClick={reset} className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
+          <button onClick={reset} className={`${btnSecondary} py-3`}>
+            <RotateCcw className="size-4" aria-hidden />
             {isVideo ? t("report.anotherVideo") : t("report.anotherPhoto")}
           </button>
         </div>
@@ -353,25 +394,29 @@ export default function ReportFlow() {
   if (step === "uploading" || step === "processing") {
     const isVideo = media?.kind === "video";
     return (
-      <div className="space-y-4 rounded-xl border border-line bg-surface p-6">
-        <h2 className="text-lg font-medium">
-          {step === "uploading"
-            ? t(isVideo ? "report.uploadingVideo" : "report.uploadingPhoto")
-            : t(isVideo ? "report.checkingVideo" : "report.checkingPhoto")}
-        </h2>
-        <div className="h-2 overflow-hidden rounded-full bg-panel">
+      <div className="space-y-5 rounded-3xl bg-surface p-6 shadow-float sm:p-8" aria-live="polite">
+        <div className="flex items-center gap-3">
+          <LoaderCircle className="size-6 animate-spin text-muted" aria-hidden />
+          <h2 className="text-xl font-semibold">
+            {step === "uploading"
+              ? t(isVideo ? "report.uploadingVideo" : "report.uploadingPhoto")
+              : t(isVideo ? "report.checkingVideo" : "report.checkingPhoto")}
+          </h2>
+        </div>
+        <div className="h-2.5 overflow-hidden rounded-full bg-panel">
           <div
             className={`h-full rounded-full bg-accent transition-all ${step === "processing" ? "animate-pulse" : ""}`}
             style={{ width: step === "uploading" ? `${Math.max(5, progress * 100)}%` : "100%" }}
           />
         </div>
-        <p className="text-sm text-muted">
+        <p className="text-muted">
           {step === "uploading"
             ? `${t.num(Math.round(progress * 100))}%${isVideo ? t("report.keepOpen") : ""}`
             : t(isVideo ? "report.workingVideo" : "report.workingPhoto")}
         </p>
         {accepted?.authority && (
-          <p className="text-sm text-muted">
+          <p className="flex items-center gap-2 text-sm text-muted">
+            <Building2 className="size-4" aria-hidden />
             {t("report.locationIn", { name: t.lang === "bn" && accepted.authority.name_bn ? accepted.authority.name_bn : accepted.authority.name })}
           </p>
         )}
@@ -389,7 +434,8 @@ export default function ReportFlow() {
 function Result({ report, onAnother }: { report: Report; onAnother: () => void }) {
   const t = useT();
   const again = (
-    <button onClick={onAnother} className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover">
+    <button onClick={onAnother} className={btnPrimary}>
+      <Camera className="size-4" aria-hidden />
       {t("report.another")}
     </button>
   );
@@ -415,63 +461,76 @@ function Result({ report, onAnother }: { report: Report; onAnother: () => void }
   const detected = report.stages.detected?.url;
   const n = report.pothole_count ?? 0;
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">{t("report.thanks")}</h2>
-        <p className="text-sm text-muted">
-          {t("report.found", { n })}
-          {isVideo && report.video_frame_s != null && t("report.atInVideo", { t: clockT(t, report.video_frame_s) })}
-          {report.max_confidence != null && t("report.bestMatch", { p: Math.round(report.max_confidence * 100) })}
-          {report.pothole_id != null && t("report.potholeRef", { id: report.pothole_id })}
-        </p>
+    <div className="space-y-6">
+      <div className="flex items-start gap-3">
+        <CircleCheck className="mt-0.5 size-7 shrink-0 text-success" aria-hidden />
+        <div className="space-y-1">
+          <h2 className="text-2xl font-semibold">{t("report.thanks")}</h2>
+          <p className="text-muted">
+            {t("report.found", { n })}
+            {isVideo && report.video_frame_s != null && t("report.atInVideo", { t: clockT(t, report.video_frame_s) })}
+            {report.max_confidence != null && t("report.bestMatch", { p: Math.round(report.max_confidence * 100) })}
+            {report.pothole_id != null && t("report.potholeRef", { id: report.pothole_id })}
+          </p>
+        </div>
       </div>
       {detected && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={detected} alt={t("ph.detectedAlt")} className="w-full rounded-lg bg-panel" />
+        <img src={detected} alt={t("ph.detectedAlt")} className="w-full rounded-3xl bg-panel" />
       )}
       {report.authority_name && (
-        <div className="rounded-xl border border-line bg-surface p-4 text-sm">
-          <div className="text-faint">{t("common.responsibleAuthority")}</div>
-          <div className="mt-0.5 font-medium">{report.authority_name}</div>
-          {report.authority_name_bn && <div className="text-muted">{report.authority_name_bn}</div>}
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-panel text-muted">
+            <Building2 className="size-5" aria-hidden />
+          </span>
+          <div className="text-sm">
+            <div className="text-faint">{t("common.responsibleAuthority")}</div>
+            <div className="font-medium">
+              {report.authority_name}
+              {report.authority_name_bn && <span className="ml-1.5 font-normal text-muted">{report.authority_name_bn}</span>}
+            </div>
+          </div>
         </div>
       )}
       <div className="flex flex-wrap gap-3">
-        <Link href={`/report/${report.id}`} className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:bg-accent-hover">
+        <Link href={`/report/${report.id}`} className={btnPrimary}>
+          <Layers className="size-4" aria-hidden />
           {t("report.seeSteps")}
         </Link>
         {report.pothole_id != null && (
-          <Link href={`/pothole/${report.pothole_id}`} className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
+          <Link href={`/pothole/${report.pothole_id}`} className={btnSecondary}>
+            <MapPin className="size-4" aria-hidden />
             {t("report.seePothole")}
           </Link>
         )}
-        <Link href="/" className="rounded-lg border border-line px-5 py-3 hover:bg-panel">
+        <Link href="/" className={btnSecondary}>
+          <MapIcon className="size-4" aria-hidden />
           {t("common.openMap")}
         </Link>
       </div>
-      <button onClick={onAnother} className="text-sm text-muted underline-offset-4 hover:underline">
+      <button onClick={onAnother} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
+        <Camera className="size-4" aria-hidden />
         {t("report.another")}
       </button>
     </div>
   );
 }
 
-function BigButton({ onClick, title, text, primary }: { onClick: () => void; title: string; text: string; primary?: boolean }) {
+function Choice({ icon: Icon, onClick, title, text }: {
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  onClick: () => void;
+  title: string;
+  text: string;
+}) {
   return (
-    <button
-      onClick={onClick}
-      className={`rounded-xl border p-5 text-left transition-colors ${
-        primary ? "border-accent bg-accent/10 hover:bg-accent/20" : "border-line bg-surface hover:bg-panel"
-      }`}
-    >
-      <div className="text-lg font-medium">{title}</div>
-      <div className="mt-1 text-sm text-muted">{text}</div>
+    <button onClick={onClick} className="flex items-start gap-4 rounded-3xl bg-surface p-5 text-left shadow-float transition-colors hover:bg-panel">
+      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-panel">
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <span>
+        <span className="block text-lg font-semibold [font-stretch:85%]">{title}</span>
+        <span className="mt-0.5 block text-sm text-muted">{text}</span>
+      </span>
     </button>
   );
-}
-
-function Notice({ tone, children }: { tone: "warn" | "error"; children: React.ReactNode }) {
-  const style =
-    tone === "error" ? "border-red-900 bg-red-950/40 text-red-300" : "border-amber-900 bg-amber-950/30 text-amber-200";
-  return <div className={`rounded-lg border p-3 text-sm ${style}`}>{children}</div>;
 }

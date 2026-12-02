@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight, ImageOff, Inbox, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -29,49 +30,52 @@ export default function MyReportsList() {
     };
   }, [userId]);
 
-  if (configError) return <p className="text-sm text-red-400">{configError}</p>;
+  if (configError) return <p className="text-sm text-danger">{configError}</p>;
   if (loading) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   if (!session) {
     return (
-      <div className="space-y-3 rounded-xl border border-line bg-surface p-6">
+      <div className="space-y-3 rounded-2xl bg-surface p-6">
         <p className="text-sm text-muted">{t("mine.signIn")}</p>
-        <Link href="/signin?next=/my-reports" className="inline-block rounded-lg bg-accent px-4 py-2.5 font-medium text-white hover:bg-accent-hover">
+        <Link href="/signin?next=/my-reports" className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 font-medium text-accent-ink hover:bg-accent-hover">
           {t("nav.signIn")}
         </Link>
       </div>
     );
   }
-  if (error) return <p className="text-sm text-red-400">{error}</p>;
+  if (error) return <p className="text-sm text-danger">{error}</p>;
   if (!reports) return <p className="text-sm text-muted">{t("common.loading")}</p>;
 
   return (
     <div className="space-y-8">
       {reports.length === 0 ? (
-        <div className="space-y-3 rounded-xl border border-line bg-surface p-6">
-          <p className="text-sm text-muted">{t("mine.empty")}</p>
-          <Link href="/report/new" className="inline-block rounded-lg bg-accent px-4 py-2.5 font-medium text-white hover:bg-accent-hover">
+        <div className="space-y-4 rounded-3xl bg-surface p-6 sm:p-8">
+          <span className="grid size-12 place-items-center rounded-2xl bg-panel text-muted">
+            <Inbox className="size-6" aria-hidden />
+          </span>
+          <p className="text-muted">{t("mine.empty")}</p>
+          <Link href="/report/new" className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 font-medium text-accent-ink hover:bg-accent-hover">
             {t("common.reportPothole")}
           </Link>
         </div>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface">
           {reports.map((r) => {
             const status = REPORT_STATUS[r.status];
             const thumb = r.detected_public_id ? thumbnail(r.detected_public_id) : null;
             return (
               <li key={r.id}>
-                <Link href={`/report/${r.id}`} className="flex items-center gap-4 p-3 hover:bg-panel">
+                <Link href={`/report/${r.id}`} className="flex items-center gap-4 p-3 pr-4 transition-colors hover:bg-panel">
                   {thumb ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={thumb} alt="" loading="lazy" className="h-16 w-20 shrink-0 rounded-md bg-panel object-cover" />
+                    <img src={thumb} alt="" loading="lazy" className="h-16 w-20 shrink-0 rounded-2xl bg-panel object-cover" />
                   ) : (
-                    <div className="flex h-16 w-20 shrink-0 items-center justify-center rounded-md bg-panel text-[10px] text-faint">
-                      {t("mine.noImage")}
+                    <div className="grid h-16 w-20 shrink-0 place-items-center rounded-2xl bg-panel text-faint" title={t("mine.noImage")}>
+                      <ImageOff className="size-5" aria-hidden />
                     </div>
                   )}
                   <div className="min-w-0 flex-1 text-sm">
                     <div className="flex flex-wrap items-baseline gap-x-2">
-                      <span className={status.tone}>{t(`rstatus.${r.status}`)}</span>
+                      <span className={`font-medium ${status.tone}`}>{t(`rstatus.${r.status}`)}</span>
                       {r.status === "done" && (
                         <span className="text-muted">
                           {t("common.potholes", { n: r.pothole_count ?? 0 })}
@@ -86,7 +90,7 @@ export default function MyReportsList() {
                       {r.status === "failed" && r.error && ` · ${r.error}`}
                     </div>
                   </div>
-                  <span className="text-faint">›</span>
+                  <ChevronRight className="size-5 shrink-0 text-faint" aria-hidden />
                 </Link>
               </li>
             );
@@ -123,11 +127,15 @@ function DeleteAccount() {
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-line p-4 text-sm">
+    <section className="space-y-3 rounded-2xl border border-line p-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">{t("mine.account")}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <UserRound className="size-[18px] text-muted" aria-hidden />
+          {t("mine.account")}
+        </h2>
         {!open && (
-          <button onClick={() => setOpen(true)} className="rounded-lg border border-line px-3 py-1.5 text-muted hover:bg-panel hover:text-foreground">
+          <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-muted hover:bg-panel hover:text-foreground">
+            <Trash2 className="size-4" aria-hidden />
             {t("mine.deleteAccount")}
           </button>
         )}
@@ -140,18 +148,18 @@ function DeleteAccount() {
             onChange={(e) => setConfirm(e.target.value)}
             placeholder={t("mine.deleteConfirm")}
             aria-label={t("mine.deleteConfirm")}
-            className="w-full max-w-xs rounded-lg border border-line bg-panel px-3 py-2 outline-none focus:border-accent"
+            className="w-full max-w-xs rounded-xl border border-line bg-surface px-3.5 py-2.5 outline-none placeholder:text-faint focus:border-foreground"
           />
-          {error && <p className="text-red-400">{error}</p>}
+          {error && <p className="text-danger">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <button
               onClick={remove}
               disabled={busy || confirm.trim().toUpperCase() !== "DELETE"}
-              className="rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-600 disabled:opacity-40"
+              className="rounded-full bg-danger px-5 py-2.5 font-medium text-white hover:opacity-90 disabled:opacity-40"
             >
               {busy ? t("mine.deleting") : t("mine.deleteGo")}
             </button>
-            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-lg border border-line px-4 py-2 hover:bg-panel">
+            <button onClick={() => setOpen(false)} disabled={busy} className="rounded-full border border-line bg-surface px-5 py-2.5 hover:bg-panel">
               {t("common.cancel")}
             </button>
           </div>

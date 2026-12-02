@@ -26,7 +26,7 @@ function pinIcon(p: PotholePin) {
   const size = p.report_count > 1 ? 18 : 14;
   return L.divIcon({
     className: "",
-    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid #0f1115;box-shadow:0 0 0 1px ${color}99,0 1px 4px rgba(0,0,0,.6)"></div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2.5px solid #fff;box-shadow:0 1px 4px rgba(30,34,38,.45)"></div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -37,7 +37,7 @@ function clusterIcon(cluster: L.MarkerCluster) {
   const size = n < 10 ? 30 : n < 100 ? 38 : 46;
   return L.divIcon({
     className: "",
-    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#ef4444e6;color:#fff;font:600 12px system-ui;border:2px solid #0f1115;box-shadow:0 0 0 4px #ef444455">${n}</div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#1e2226;color:#f5c400;font:600 13px system-ui;border:2.5px solid #fff;box-shadow:0 0 0 5px rgba(30,34,38,.18)">${n}</div>`,
     iconSize: [size, size],
   });
 }
@@ -46,10 +46,10 @@ function popupHtml(p: PotholePin, t: T) {
   const s = STATUS_STYLE[p.status];
   const reports = t("common.reports", { n: p.report_count });
   const last = t("map.last", { when: timeAgoT(t, p.last_reported_at) });
-  return `<div style="font:13px system-ui, 'Noto Sans Bengali', sans-serif;min-width:170px">
+  return `<div style="font:14px var(--font-anek), system-ui, sans-serif;min-width:170px">
     <div style="font-weight:600;margin-bottom:2px">${esc(t("common.potholeN", { id: t.num(p.id) }))}</div>
     <div style="color:${s.color}">${esc(t(`pstatus.${p.status}`))}</div>
-    <div style="color:#555;margin:2px 0 6px">${esc(reports)} · ${esc(last)}</div>
+    <div style="opacity:.65;margin:2px 0 6px">${esc(reports)} · ${esc(last)}</div>
     <a href="/pothole/${p.id}" style="font-weight:600">${esc(t("map.seePhotos"))}</a>
   </div>`;
 }
@@ -111,7 +111,7 @@ function OutlineLayer({ outline }: Pick<Props, "outline">) {
   useEffect(() => {
     if (!outline) return;
     const layer = L.geoJSON(outline.geojson, {
-      style: { color: "#3b82f6", weight: 2, fillColor: "#3b82f6", fillOpacity: 0.06, dashArray: "6 4" },
+      style: { color: "#1e2226", weight: 2.5, fillColor: "#f5c400", fillOpacity: 0.12, dashArray: "8 6" },
       interactive: false,
     }).addTo(map);
     map.fitBounds([[outline.south, outline.west], [outline.north, outline.east]], { padding: [24, 24] });

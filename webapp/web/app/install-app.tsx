@@ -1,5 +1,6 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useT } from "@/lib/i18n";
@@ -13,7 +14,7 @@ const isStandalone = () =>
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 
 /** Registers the service worker (offline page) and offers "Install app" where the browser allows it. */
-export default function InstallApp() {
+export default function InstallApp({ className = "" }: { className?: string }) {
   const t = useT();
   const [prompt, setPrompt] = useState<InstallEvent | null>(null);
   const [iosHint, setIosHint] = useState(false);
@@ -47,8 +48,9 @@ export default function InstallApp() {
           await prompt.userChoice;
           setPrompt(null);
         }}
-        className="hover:text-foreground"
+        className={className}
       >
+        <Download className="size-4" aria-hidden />
         {t("pwa.install")}
       </button>
     );
@@ -56,7 +58,8 @@ export default function InstallApp() {
   if (ios) {
     return (
       <>
-        <button onClick={() => setIosHint((v) => !v)} className="hover:text-foreground">
+        <button onClick={() => setIosHint((v) => !v)} className={className}>
+          <Download className="size-4" aria-hidden />
           {t("pwa.install")}
         </button>
         {iosHint && <span className="basis-full text-xs text-faint">{t("pwa.iosHint")}</span>}

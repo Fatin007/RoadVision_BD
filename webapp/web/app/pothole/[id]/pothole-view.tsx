@@ -1,5 +1,6 @@
 "use client";
 
+import { Building2, ExternalLink, Images, MapPin, Video } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -8,6 +9,8 @@ import { useEffect, useState } from "react";
 import { thumbnail } from "@/lib/cloudinary";
 import { potholeDetail, reportsNear, STATUS_STYLE, type NearbyReport, type PotholeDetail } from "@/lib/data";
 import { dateT, timeAgoT, useT, type Key } from "@/lib/i18n";
+
+import { BackLink } from "../../ui";
 
 const RadiusMap = dynamic(() => import("./radius-map"), {
   ssr: false,
@@ -51,11 +54,11 @@ export default function PotholeView() {
       <div className="space-y-3">
         <h1 className="text-xl font-semibold">{t("ph.notFound")}</h1>
         <p className="text-sm text-muted">{t("ph.notFoundText")}</p>
-        <Link href="/" className="text-sm text-accent hover:underline">{t("common.backToMap")}</Link>
+        <BackLink>{t("common.backToMap")}</BackLink>
       </div>
     );
   }
-  if (state.kind === "error") return <p className="text-sm text-red-400">{state.message}</p>;
+  if (state.kind === "error") return <p className="text-sm text-danger">{state.message}</p>;
   if (state.kind !== "ready") return <p className="text-sm text-muted">{t("common.loading")}</p>;
 
   const { pothole: p, reports } = state;
@@ -64,33 +67,39 @@ export default function PotholeView() {
 
   return (
     <div className="space-y-6">
-      <Link href="/" className="text-sm text-muted hover:text-foreground">{t("common.map")}</Link>
+      <BackLink>{t("common.map")}</BackLink>
 
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{t("common.potholeN", { id: p.id })}</h1>
-          <p className="text-sm text-muted">
+          <h1 className="text-3xl sm:text-4xl">{t("common.potholeN", { id: p.id })}</h1>
+          <p className="text-muted">
             {t("common.reports", { n: p.report_count })} ·{" "}
             {t("ph.firstLatest", { first: timeAgoT(t, p.first_reported_at), latest: timeAgoT(t, p.last_reported_at) })}
           </p>
         </div>
         <span
-          className="rounded-full border px-3 py-1 text-sm"
-          style={{ color: status.color, borderColor: `${status.color}66`, background: `${status.color}14` }}
+          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium"
+          style={{ color: status.color, background: `${status.color}1f` }}
         >
+          <span className="size-2 rounded-full bg-current" aria-hidden />
           {t(`pstatus.${p.status}`)}
         </span>
       </header>
 
       <div className="grid gap-4 md:grid-cols-[1fr_18rem]">
-        <RadiusMap pothole={p} reports={reports} />
+        <div className="overflow-hidden rounded-3xl">
+          <RadiusMap pothole={p} reports={reports} />
+        </div>
         <aside className="space-y-3">
           {p.authority_name && (
-            <div className="rounded-xl border border-line bg-surface p-4 text-sm">
-              <div className="text-faint">{t("common.responsibleAuthority")}</div>
+            <div className="rounded-3xl bg-surface p-5 text-sm">
+              <div className="flex items-center gap-1.5 text-faint">
+                <Building2 className="size-4" aria-hidden />
+                {t("common.responsibleAuthority")}
+              </div>
               <div className="mt-0.5 font-medium">
                 {p.authority_id != null ? (
-                  <Link href={`/authority/${p.authority_id}`} className="hover:text-accent hover:underline">{p.authority_name}</Link>
+                  <Link href={`/authority/${p.authority_id}`} className="hover:text-link hover:underline">{p.authority_name}</Link>
                 ) : (
                   p.authority_name
                 )}
@@ -102,12 +111,16 @@ export default function PotholeView() {
               )}
             </div>
           )}
-          <div className="rounded-xl border border-line bg-surface p-4 text-sm">
-            <div className="text-faint">{t("ph.location")}</div>
-            <div className="mt-0.5 font-mono text-xs">
+          <div className="rounded-3xl bg-surface p-5 text-sm">
+            <div className="flex items-center gap-1.5 text-faint">
+              <MapPin className="size-4" aria-hidden />
+              {t("ph.location")}
+            </div>
+            <div className="mt-1 text-sm">
               {p.lat.toFixed(6)}, {p.lng.toFixed(6)}
             </div>
-            <a href={mapsLink} target="_blank" rel="noreferrer" className="mt-1 inline-block text-accent hover:underline">
+            <a href={mapsLink} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1.5 font-medium text-link hover:underline">
+              <ExternalLink className="size-4" aria-hidden />
               {t("ph.gmaps")}
             </a>
           </div>
@@ -115,8 +128,10 @@ export default function PotholeView() {
       </div>
 
       <section className="space-y-3">
-        <h2 className="font-medium">
-          {t("ph.photos")} <span className="font-normal text-muted">({t.num(reports.length)})</span>
+        <h2 className="flex items-center gap-2 text-xl">
+          <Images className="size-5 text-muted" aria-hidden />
+          {t("ph.photos")}
+          <span className="rounded-full bg-panel px-2 py-0.5 text-sm font-normal text-muted">{t.num(reports.length)}</span>
         </h2>
         {reports.length === 0 ? (
           <p className="text-sm text-muted">{t("ph.noPhotos")}</p>
@@ -143,7 +158,7 @@ function ReportCard({ report: r }: { report: NearbyReport }) {
   const thumb = id ? thumbnail(id) : null;
   const when = new Date(r.captured_at ?? r.created_at);
   return (
-    <Link href={`/report/${r.id}`} className="relative block overflow-hidden rounded-xl border border-line bg-surface hover:border-accent">
+    <Link href={`/report/${r.id}`} className="group relative block overflow-hidden rounded-3xl bg-surface ring-accent transition hover:ring-2">
       {thumb ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={thumb} alt={t("ph.detectedAlt")} loading="lazy" className="aspect-[4/3] w-full bg-panel object-cover" />
@@ -151,9 +166,12 @@ function ReportCard({ report: r }: { report: NearbyReport }) {
         <div className="flex aspect-[4/3] items-center justify-center bg-panel text-xs text-faint">{t("common.noImage")}</div>
       )}
       {r.media_type === "video" && (
-        <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-xs">{t("ph.fromVideo")}</span>
+        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-foreground/75 px-2 py-1 text-xs text-background">
+          <Video className="size-3.5" aria-hidden />
+          {t("ph.fromVideo")}
+        </span>
       )}
-      <div className="space-y-0.5 p-3 text-sm">
+      <div className="space-y-1 p-4 text-sm">
         <div className="flex justify-between gap-2">
           <span>{dateT(t, when, { day: "numeric", month: "short", year: "numeric" })}</span>
           {r.max_confidence != null && <span className="text-muted">{t("ph.match", { p: Math.round(r.max_confidence * 100) })}</span>}

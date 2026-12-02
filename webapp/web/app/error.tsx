@@ -16,13 +16,13 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
 
   return (
     <main className="mx-auto w-full max-w-lg flex-1 space-y-4 px-4 py-16">
-      <h1 className="text-2xl font-semibold tracking-tight">{t("err.title")}</h1>
+      <h1 className="text-3xl sm:text-4xl">{t("err.title")}</h1>
       <p className="text-sm text-muted">{offline ? t("err.offline") : t("err.text")}</p>
       <div className="flex flex-wrap gap-3">
-        <button onClick={() => retry()} className="rounded-lg bg-accent px-4 py-2.5 font-medium text-white hover:bg-accent-hover">
+        <button onClick={() => retry()} className="rounded-full bg-accent px-5 py-2.5 font-medium text-accent-ink hover:bg-accent-hover">
           {t("common.tryAgain")}
         </button>
-        <Link href="/" className="rounded-lg border border-line px-4 py-2.5 hover:bg-panel">
+        <Link href="/" className="rounded-full border border-line bg-surface px-5 py-2.5 hover:bg-panel">
           {t("common.backToMap")}
         </Link>
       </div>

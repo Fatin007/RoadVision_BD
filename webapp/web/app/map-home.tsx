@@ -1,5 +1,6 @@
 "use client";
 
+import { Building2, Camera, ChevronRight, LoaderCircle, MapPin, Search, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -78,9 +79,10 @@ export default function MapHome() {
       <PotholesMap outline={selected?.outline ?? null} onLoaded={setInView} />
 
       {/* Search panel */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] sm:right-auto sm:w-96">
-        <div className="pointer-events-auto rounded-xl border border-line bg-surface/95 p-3 shadow-xl backdrop-blur">
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] sm:left-5 sm:right-auto sm:top-5 sm:w-[23rem]">
+        <div className="pointer-events-auto rounded-2xl bg-surface/95 p-2 shadow-float backdrop-blur">
           <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-[18px] -translate-y-1/2 text-faint" aria-hidden />
             <input
               value={query}
               onChange={(e) => {
@@ -95,87 +97,109 @@ export default function MapHome() {
               }}
               placeholder={t("home.search")}
               aria-label={t("home.searchLabel")}
-              className="w-full rounded-lg border border-line bg-panel px-3 py-2.5 pr-9 text-sm outline-none focus:border-accent"
+              className="w-full rounded-xl bg-panel py-3 pl-10 pr-10 text-[15px] outline-none placeholder:text-faint focus:bg-background focus:ring-2 focus:ring-foreground/15"
             />
-            {query && (
-              <button
-                onClick={clear}
-                aria-label={t("home.clear")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 text-muted hover:text-foreground"
-              >
-                ×
-              </button>
+            {searching ? (
+              <LoaderCircle className="absolute right-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-faint" aria-hidden />
+            ) : (
+              query && (
+                <button
+                  onClick={clear}
+                  aria-label={t("home.clear")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted hover:bg-line hover:text-foreground"
+                >
+                  <X className="size-4" aria-hidden />
+                </button>
+              )
             )}
 
             {open && query.trim().length >= 2 && !selected && (
-              <ul className="absolute inset-x-0 top-full mt-1 max-h-72 overflow-auto rounded-lg border border-line bg-surface py-1 shadow-xl">
+              <ul className="absolute inset-x-0 top-full mt-2 max-h-80 overflow-auto rounded-2xl bg-surface p-1.5 shadow-float">
                 {hits.length === 0 && (
-                  <li className="px-3 py-2 text-sm text-muted">{searching ? t("home.searching") : t("home.noArea")}</li>
+                  <li className="px-3 py-2.5 text-sm text-muted">{searching ? t("home.searching") : t("home.noArea")}</li>
                 )}
-                {hits.map((h) => (
-                  <li key={`${h.area_type}-${h.id}`}>
-                    <button
-                      onClick={() => choose(h)}
-                      className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-panel"
-                    >
-                      <span>
-                        {h.name}
-                        {h.name_bn && <span className="ml-1.5 text-muted">{h.name_bn}</span>}
-                      </span>
-                      <span className="shrink-0 text-xs text-faint">
-                        {t(`kind.${h.subtype}` as Key) ?? h.subtype}
-                        {h.parent_name && ` · ${h.parent_name}`}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                {hits.map((h) => {
+                  const Icon = h.area_type === "authority" ? Building2 : MapPin;
+                  return (
+                    <li key={`${h.area_type}-${h.id}`}>
+                      <button
+                        onClick={() => choose(h)}
+                        className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm hover:bg-panel"
+                      >
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-panel text-muted">
+                          <Icon className="size-4" aria-hidden />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">
+                            {h.name}
+                            {h.name_bn && <span className="ml-1.5 text-muted">{h.name_bn}</span>}
+                          </span>
+                          <span className="block truncate text-xs text-faint">
+                            {t(`kind.${h.subtype}` as Key) ?? h.subtype}
+                            {h.parent_name && `, ${h.parent_name}`}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
 
-          {selected && (
-            <div className="mt-3 space-y-0.5 text-sm">
-              <div className="font-medium">
-                {selected.hit.name}
-                {selected.hit.name_bn && <span className="ml-1.5 font-normal text-muted">{selected.hit.name_bn}</span>}
+          <div className="px-2 pb-1 pt-2.5">
+            {selected ? (
+              <div className="space-y-1 text-sm">
+                <div className="font-semibold">
+                  {selected.hit.name}
+                  {selected.hit.name_bn && <span className="ml-1.5 font-normal text-muted">{selected.hit.name_bn}</span>}
+                </div>
+                <div className="text-muted">
+                  {selected.count === null ? t("home.counting") : t("home.inArea", { n: selected.count })}
+                </div>
+                {selected.hit.subtype === "city_corporation" && <div className="text-xs text-faint">{t("home.ccApprox")}</div>}
+                {selected.hit.area_type === "authority" && (
+                  <Link
+                    href={`/authority/${selected.hit.id}`}
+                    className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline"
+                  >
+                    <Building2 className="size-4" aria-hidden />
+                    {t("home.authorityPage")}
+                    <ChevronRight className="size-4" aria-hidden />
+                  </Link>
+                )}
               </div>
-              <div className="text-muted">
-                {selected.count === null ? t("home.counting") : t("home.inArea", { n: selected.count })}
-              </div>
-              {selected.hit.area_type === "authority" && (
-                <Link href={`/authority/${selected.hit.id}`} className="inline-block text-xs text-accent hover:underline">
-                  {t("home.authorityPage")}
-                </Link>
-              )}
-              {selected.hit.subtype === "city_corporation" && (
-                <div className="text-xs text-faint">{t("home.ccApprox")}</div>
-              )}
-            </div>
-          )}
-          {!selected && inView && !inView.error && (
-            <div className="mt-2 text-xs text-faint">
-              {inView.count === 0
-                ? t("home.noneInView")
-                : inView.capped
-                  ? t("home.latestInView", { n: inView.count })
-                  : t("home.inView", { n: inView.count })}
-            </div>
-          )}
-          {(error || inView?.error) && <div className="mt-2 text-xs text-red-400">{error ?? inView?.error}</div>}
-          <Legend className="mt-2 flex flex-wrap gap-x-3 gap-y-1 sm:hidden" />
+            ) : (
+              inView &&
+              !inView.error && (
+                <div className="text-xs text-muted">
+                  {inView.count === 0
+                    ? t("home.noneInView")
+                    : inView.capped
+                      ? t("home.latestInView", { n: inView.count })
+                      : t("home.inView", { n: inView.count })}
+                </div>
+              )
+            )}
+            {(error || inView?.error) && <div className="mt-1 text-xs text-danger">{error ?? inView?.error}</div>}
+            <Legend className="mt-2 flex flex-wrap gap-x-3 gap-y-1 sm:hidden" />
+          </div>
         </div>
       </div>
 
       {/* Legend */}
-      <div className="absolute bottom-6 left-3 z-[1000] hidden rounded-lg border border-line bg-surface/95 px-3 py-2 shadow-lg backdrop-blur sm:block">
-        <Legend className="space-y-1" />
+      <div className="absolute bottom-5 left-5 z-[1000] hidden rounded-2xl bg-surface/95 px-3.5 py-3 shadow-float backdrop-blur sm:block">
+        <Legend className="space-y-1.5" />
       </div>
 
       {/* Report button */}
       <Link
         href="/report/new"
-        className="absolute bottom-6 left-1/2 z-[1000] -translate-x-1/2 rounded-full bg-accent px-5 py-3 font-medium text-white shadow-xl hover:bg-accent-hover"
+        className="absolute bottom-6 left-1/2 z-[1000] inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-accent py-3.5 pl-4 pr-6 text-[15px] font-semibold text-accent-ink shadow-float transition-colors hover:bg-accent-hover"
       >
+        <span className="grid size-7 place-items-center rounded-full bg-accent-ink/10">
+          <Camera className="size-[18px]" aria-hidden />
+        </span>
         {t("common.reportPothole")}
       </Link>
     </main>
@@ -188,7 +212,7 @@ function Legend({ className }: { className: string }) {
     <div className={`text-xs ${className}`}>
       {(Object.keys(STATUS_STYLE) as (keyof typeof STATUS_STYLE)[]).map((k) => (
         <div key={k} className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full" style={{ background: STATUS_STYLE[k].color }} />
+          <span className="size-2.5 rounded-full ring-2 ring-surface" style={{ background: STATUS_STYLE[k].color }} />
           <span className="text-muted">{t(`pstatus.${k}`)}</span>
         </div>
       ))}

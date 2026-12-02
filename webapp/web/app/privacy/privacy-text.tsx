@@ -112,13 +112,13 @@ export default function PrivacyText() {
   return (
     <article className="space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{doc.title}</h1>
+        <h1 className="text-3xl sm:text-4xl">{doc.title}</h1>
         <p className="text-xs text-faint">{doc.updated}</p>
         <p className="pt-2 text-sm text-muted">{doc.intro}</p>
       </header>
       {doc.sections.map((s) => (
         <section key={s.h} className="space-y-2">
-          <h2 className="font-medium">{s.h}</h2>
+          <h2 className="text-xl">{s.h}</h2>
           {s.p && <p className="text-sm text-muted">{s.p}</p>}
           {s.items && (
             <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted marker:text-faint">
@@ -129,8 +129,8 @@ export default function PrivacyText() {
           )}
         </section>
       ))}
-      <Link href="/my-reports" className="inline-block text-sm text-accent hover:underline">
-        {lang === "bn" ? "আমার রিপোর্ট →" : "My reports →"}
+      <Link href="/my-reports" className="inline-block text-sm text-link hover:underline">
+        {lang === "bn" ? "আমার রিপোর্ট" : "My reports"}
       </Link>
     </article>
   );

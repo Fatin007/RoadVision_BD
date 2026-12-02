@@ -97,10 +97,10 @@ export const reportsNear = (lat: number, lng: number, radius = RADIUS_M) =>
   call<NearbyReport>("reports_near", { p_lat: lat, p_lng: lng, p_radius_m: radius });
 
 export const STATUS_STYLE: Record<PotholeStatus, { color: string }> = {
-  open: { color: "#ef4444" },
-  notified: { color: "#f59e0b" },
-  acknowledged: { color: "#3b82f6" },
-  fixed: { color: "#22c55e" },
+  open: { color: "#e5484d" },
+  notified: { color: "#f76b15" },
+  acknowledged: { color: "#3e7bfa" },
+  fixed: { color: "#30a46c" },
 };
 
 
@@ -158,10 +158,10 @@ export const reportDetail = async (id: string) =>
 export const myReports = () => call<MyReport>("my_reports", { p_limit: 100 });
 
 export const REPORT_STATUS: Record<ReportDetail["status"], { tone: string }> = {
-  processing: { tone: "text-amber-300" },
-  done: { tone: "text-green-400" },
+  processing: { tone: "text-warn" },
+  done: { tone: "text-success" },
   no_pothole: { tone: "text-muted" },
-  failed: { tone: "text-red-400" },
+  failed: { tone: "text-danger" },
   rejected: { tone: "text-faint" },
 };
 
