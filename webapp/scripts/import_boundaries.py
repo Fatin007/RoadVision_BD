@@ -10,7 +10,8 @@ What it does:
   3. Creates one 'upazila_lged' authority per upazila (the LGED Upazila Engineer).
   4. Builds city corporations and the Dhaka Cantonment Board from the areas listed in
      webapp/db/seed/urban_authority_areas.csv (approximate boundaries).
-  5. Applies contact details from webapp/db/seed/authority_contacts.csv, if any.
+  5. Applies contact details from webapp/db/seed/authority_contacts.csv, if any
+     (only this step: --contacts-only).
 
 Safe to run again: rows are matched by stable keys, so ids (and anything referencing
 them) stay the same.
@@ -205,33 +206,52 @@ def import_urban_authorities(conn) -> None:
 
 
 def apply_contacts(conn) -> None:
+    """Contact details from authority_contacts.csv.
+
+    Emails go to an authority only when its row has an email, a verified_on date AND
+    notify_enabled = yes. Rows missing any of these are switched off.
+    """
     path = SEED_DIR / "authority_contacts.csv"
     if not path.exists():
         return
-    n = 0
+    applied = enabled = 0
     with open(path, encoding="utf-8", newline="") as fh:
         for row in csv.DictReader(fh):
-            if not row.get("authority_code"):
+            code = (row.get("authority_code") or "").strip()
+            if not code:
                 continue
+            email = (row.get("email") or "").strip()
+            verified = (row.get("verified_on") or "").strip()
+            on = (row.get("notify_enabled") or "").strip().lower() in ("yes", "true", "1")
+            if on and not (email and verified):
+                print(f"  note: {code} has notify_enabled but no email or verified_on; keeping it off")
+            notify = on and bool(email) and bool(verified)
             updated = conn.execute(
                 """
                 update authorities
-                set email = coalesce(nullif(%s, ''), email),
-                    website = coalesce(nullif(%s, ''), website)
+                set email = nullif(%s, ''), website = coalesce(nullif(%s, ''), website), notify_enabled = %s
                 where code = %s
                 """,
-                (row.get("email", ""), row.get("website", ""), row["authority_code"]),
+                (email, (row.get("website") or "").strip(), notify, code),
             ).rowcount
             if not updated:
-                print(f"  note: contact for unknown authority {row['authority_code']}")
-            n += updated
-    print(f"  contacts applied {n}")
+                print(f"  note: contact for unknown authority {code}")
+            applied += updated
+            enabled += int(bool(updated) and notify)
+    print(f"  contacts applied {applied}, email summaries switched on for {enabled}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Import Bangladesh boundaries and authorities.")
     parser.add_argument("--refresh", action="store_true", help="download the boundary files again")
+    parser.add_argument("--contacts-only", action="store_true",
+                        help="only apply db/seed/authority_contacts.csv (fast)")
     args = parser.parse_args()
+
+    if args.contacts_only:
+        with connect() as conn:
+            apply_contacts(conn)
+        return
 
     layers = download(args.refresh)
     with connect() as conn:

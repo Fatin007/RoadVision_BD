@@ -74,3 +74,8 @@ def cloudinary_url() -> str:
 
 def cloudinary_folder() -> str:
     return env("CLOUDINARY_FOLDER", "roadvision") or "roadvision"
+
+
+def notify_live() -> bool:
+    """True only when NOTIFY_LIVE is explicitly on: emails then go to real authorities."""
+    return env("NOTIFY_LIVE").lower() in ("1", "true", "yes", "on")

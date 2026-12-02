@@ -345,20 +345,74 @@ python -m pytest webapp/server/tests
 
 ## 8. Resend: emails to authorities *(Sprint 6)*
 
-1. Go to https://resend.com/signup and sign up.
+Once a day, each authority with new potholes gets **one** summary email listing them, with photos, map links and a link to its page on the site. A pothole is included when 2 or more different people reported it, or one report has at least 60% confidence, and it hasn't been in a summary in the last 14 days.
+
+### 8.1 Create a Resend account and key
+
+1. Go to https://resend.com/signup and sign up. **Remember the email address you sign up with**: without your own domain, Resend only delivers to that address.
 2. **API Keys → Create API Key**, permission **Sending access**. Copy the key (`re_...`).
-3. Add it to `webapp/server/.env`: `RESEND_API_KEY=re_...`
-4. Set `NOTIFY_TEST_INBOX` to your own email address. While `NOTIFY_LIVE=false`, every email goes there instead of to authorities.
+3. Add to `webapp/server/.env`:
 
-**Sending domain:** without a verified domain, Resend only lets you send from `onboarding@resend.dev` **to your own account email**. That's enough for local testing. Emailing real authorities needs a domain you own, with the DNS records Resend shows under **Domains → Add Domain**. That belongs with going online later.
+   ```
+   RESEND_API_KEY=re_...
+   NOTIFY_TEST_INBOX=the-email-you-signed-up-to-resend-with
+   NOTIFY_LIVE=false
+   ```
 
-Also generate a random `DIGEST_SECRET` that protects the digest endpoint:
+4. Generate a secret for the `/jobs/digest` endpoint and add it as `DIGEST_SECRET=`:
+
+   ```bash
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+### 8.2 Send a test summary
+
+Test mode (`NOTIFY_LIVE=false`, the default) sends **every** authority's summary to `NOTIFY_TEST_INBOX` and does not mark potholes as notified, so real authorities never see test runs.
 
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
+python webapp/scripts/run_digest.py --dry-run             # what would be sent (sends nothing)
+python webapp/scripts/run_digest.py --preview digest.html # write the email to a file and open it in a browser
+python webapp/scripts/run_digest.py                       # send to your test inbox
 ```
 
-Put it in `webapp/server/.env`. Running the daily digest locally is covered in Sprint 6.
+Running it a second time on the same day sends nothing new. The API doesn't need to be running.
+
+### 8.3 Send it every day automatically (Windows Task Scheduler)
+
+1. Open **Task Scheduler** → **Create Basic Task…**, name it `RoadVision digest`.
+2. **Trigger:** Daily, 09:00.
+3. **Action:** Start a program.
+   - **Program/script:** the full path to your Python, e.g. `F:\Web_Projects\RoadVision_BD\.venv\Scripts\python.exe` (find yours with `where python`).
+   - **Add arguments:** `webapp\scripts\run_digest.py`
+   - **Start in:** `F:\Web_Projects\RoadVision_BD`
+4. Finish. Your computer must be on at that time; right-click the task → **Run** to try it now.
+
+If the API is running elsewhere later, a scheduler can instead call `POST /jobs/digest` with the header `X-Digest-Secret: <DIGEST_SECRET>` (add `?dry_run=true` to test).
+
+### 8.4 Before emailing real authorities
+
+Do **all** of these first:
+
+1. **Verify every contact by hand** on the authority's official website (`.gov.bd`). Never guess an address. Fill in `webapp/db/seed/authority_contacts.csv`, one row per authority:
+
+   | Column | Example |
+   |---|---|
+   | `authority_code` | `cc:dhaka-south` (see `code` in the `authorities` table, or `urban_authority_areas.csv`) |
+   | `email` | the address published on the official site |
+   | `website` | the official site |
+   | `phone` | optional |
+   | `verified_source` | the exact page where you found the address |
+   | `verified_on` | the date you checked, e.g. `2026-12-02` |
+   | `notify_enabled` | `yes` only when you're ready for that authority to receive emails |
+
+   Then apply it: `python webapp/scripts/import_boundaries.py --contacts-only`. An authority gets emails only if its row has an email, a `verified_on` date **and** `notify_enabled = yes`.
+2. **Delete test reports** (for example the Motijheel sample from Sprint 2), so no authority is told about a test pothole.
+3. **Check the city corporation boundaries** in `urban_authority_areas.csv` (rows marked `partial`).
+4. **Verify a sending domain** in Resend (**Domains → Add Domain**, add the DNS records it shows, wait for *Verified*), then set `NOTIFY_FROM=RoadVision BD <reports@your-domain>` and `NOTIFY_REPLY_TO=` an inbox you read. `onboarding@resend.dev` cannot send to other people.
+5. Set `SITE_URL` to the address authorities can open. `http://localhost:3000` only works on your computer, so links in real emails need the site to be online (`webapp/deploy/README.md`).
+6. Only then set `NOTIFY_LIVE=true`, and run `--dry-run` once to see exactly who would receive what.
+
+**Free plan:** 3,000 emails per month and 100 per day; one email per authority per day stays far below that.
 
 ---
 
@@ -383,6 +437,9 @@ Put it in `webapp/server/.env`. Running the daily digest locally is covered in S
 | `DIGEST_SECRET` | **yes** | ✓ | | 6 |
 | `NOTIFY_LIVE` | no | ✓ | | 6 |
 | `NOTIFY_TEST_INBOX` | no | ✓ | | 6 |
+| `NOTIFY_FROM` | no | ✓ (default `onboarding@resend.dev`) | | 6 |
+| `NOTIFY_REPLY_TO` | no | ✓ | | 6 |
+| `SITE_URL` | no | ✓ (links in emails; default `http://localhost:3000`) | | 6 |
 
 \* The publishable key is designed to be public. Database security rules (RLS, Sprint 1) decide what it can read.
 
@@ -411,6 +468,7 @@ Keep a private copy of every value in a password manager. The services show seve
 | Badge says "unreachable" with no CORS error | The API isn't running, or `NEXT_PUBLIC_API_URL` in `webapp/web/.env.local` is wrong. Restart `npm run dev` after editing `.env.local`. |
 | Sign-in page says "Sign-in isn't set up" | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the URL) is missing in `webapp/web/.env.local`. Add it and restart `npm run dev`. |
 | The sign-in link opens a page that says "Signing you in…" forever, or lands on the wrong site | The link's address isn't in **Redirect URLs** (6.4), or it opened in a different browser. Use the 6-digit code instead. |
+| Digest fails with `Resend rejected the email (403)` and "only send testing emails to your own email address" | Without a verified domain, Resend only delivers to your Resend account's email. Set `NOTIFY_TEST_INBOX` to exactly that address. |
 | "Too many emails were sent recently" | Supabase's built-in email sender allows only a few emails per hour. Wait, or set up SMTP (6.4). |
 | Location is blocked on the phone | The page isn't on HTTPS. Open it through the tunnel address (section 5), not `http://<PC-IP>:3000`. |
 | `npm run dev` shows `EPERM: operation not permitted, rename ... .next\dev\...` | Windows briefly locked a file (often antivirus scanning). Next.js retries and the page loads after a refresh. If it keeps happening, exclude `webapp/web/.next` from real-time scanning. |

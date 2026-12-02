@@ -183,3 +183,33 @@ export const REPORT_STATUS: Record<ReportDetail["status"], { label: string; tone
 };
 
 export const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+
+// --- Authority page ------------------------------------------------------------------------
+
+export type AuthoritySummary = {
+  id: number;
+  name: string;
+  name_bn: string | null;
+  kind: string;
+  boundary_quality: string;
+  website: string | null;
+  district_name: string | null;
+  open_count: number;
+  notified_count: number;
+  acknowledged_count: number;
+  fixed_count: number;
+  report_count: number;
+  last_notified_at: string | null;
+  notifications_enabled: boolean;
+};
+
+export const authoritySummary = async (id: number) =>
+  (await call<AuthoritySummary>("authority_summary", { p_id: id }))[0] ?? null;
+
+export const AUTHORITY_KIND_LABEL: Record<string, string> = {
+  city_corporation: "City corporation",
+  cantonment_board: "Cantonment board",
+  pourashava: "Pourashava",
+  upazila_lged: "Upazila (LGED Upazila Engineer)",
+  rhd: "Roads and Highways Department",
+};
