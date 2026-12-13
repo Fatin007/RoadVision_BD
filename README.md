@@ -127,18 +127,16 @@ Training runs in [PotholeDetection_py.ipynb](PotholeDetection_py.ipynb) on **Goo
 
 ```mermaid
 flowchart LR
-    RF["Roboflow dataset<br/>YOLOv8 format"] --> GD["Google Drive<br/>data.yaml, train/, valid/"]
-    GD --> NB["Colab notebook<br/>GPU runtime"]
+    RF["Roboflow dataset<br/>Kaggle mirror"] --> NB["Colab notebook<br/>GPU runtime"]
     PT["Pretrained<br/>segmentation weights"] --> NB
     NB --> TR["model.train()<br/>up to 150 epochs"]
     TR --> BEST["runs/.../weights/best.pt"]
     BEST --> APP["models/best.pt<br/>desktop app and API"]
 ```
 
-1. Download the dataset in YOLOv8 format and upload it to Google Drive, for example to `/content/drive/MyDrive/Pothole_Segmentation_YOLOv8/` (with `data.yaml`, `train/` and `valid/`).
-2. Open the notebook in Colab, choose a GPU runtime and mount Drive. Change `dataset_path` if your copy is elsewhere.
-3. Run all cells. The notebook installs `ultralytics>=8.4.0`, checks image counts and sizes, shows 15 random training images, trains, and prints the path of the best weights.
-4. Copy that `best.pt` to `models/best.pt`.
+1. Open the notebook in Colab and choose a GPU runtime.
+2. Run all cells. The notebook installs `ultralytics>=8.4.0`, downloads the dataset from its [Kaggle mirror](https://www.kaggle.com/datasets/farzadnekouei/pothole-image-segmentation-dataset) (no login needed), checks image counts and sizes, shows 15 random training images, trains, and downloads the best weights to your computer.
+3. Copy that `best.pt` to `models/best.pt`.
 
 | Parameter | Value | Meaning |
 | --- | --- | --- |
